@@ -1,0 +1,15 @@
+{
+  "name": "@lanzo/api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "echo \"Configure API dev runner during foundation phase\"",
+    "build": "echo \"Configure API build during foundation phase\"",
+    "lint": "echo \"Configure ESLint during foundation phase\"",
+    "typecheck": "echo \"Configure TypeScript during foundation phase\"",
+    "test": "echo \"No API tests configured yet\""
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

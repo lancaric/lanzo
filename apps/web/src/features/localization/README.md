@@ -1,0 +1,1 @@
+SK/EN localization feature.

@@ -1,0 +1,16 @@
+{
+  "name": "@lanzo/web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "lint": "echo \"Configure ESLint during foundation phase\"",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"No web tests configured yet\""
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

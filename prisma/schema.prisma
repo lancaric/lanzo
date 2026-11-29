@@ -1,0 +1,4 @@
+// Initial placeholder. Define datasource and models after the database schema is approved.
+generator client {
+  provider = "prisma-client-js"
+}
