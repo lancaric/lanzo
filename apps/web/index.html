@@ -1,14 +1,27 @@
 <!doctype html>
-<html lang="sk">
+<html lang="__LANZO_LOCALE__">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#F5F5F3" />
-    <title>LANZO. | Kristián Lančarič</title>
-    <meta name="description" content="Osobné portfólio a digitálna identita LANZO." />
+    <link rel="icon" type="image/svg+xml" href="/media/favicon.svg" />
+    <script>
+      try {
+        const preference = localStorage.getItem("lanzo-theme");
+        if (preference === "light" || preference === "dark") {
+          document.documentElement.dataset.theme = preference;
+        }
+      } catch {
+        // Without storage, the stylesheet follows the system preference.
+      }
+    </script>
+    <link rel="stylesheet" href="/src/styles/homepage.css" />
+    <!--lanzo-head-->
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><!--lanzo-app--></div>
+    <script id="lanzo-page" type="application/json">
+      <!--lanzo-page-->
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,19 +1,10 @@
-// Initial entry point. Codex should implement the application foundation in a dedicated phase.
-import React from "react";
-import ReactDOM from "react-dom/client";
+import { hydrateRoot } from "react-dom/client";
+import type { PublicPage } from "@lanzo/shared";
+import { PublicApp } from "./public-app";
 
-function App() {
-  return (
-    <main>
-      <h1>LANZO.</h1>
-      <p>Ideas into reality.</p>
-      <p>Project foundation is ready for implementation.</p>
-    </main>
-  );
+const root = document.getElementById("root");
+const data = document.getElementById("lanzo-page")?.textContent;
+if (root && data) {
+  const page: PublicPage = JSON.parse(data);
+  hydrateRoot(root, <PublicApp {...page} />);
 }
-
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);

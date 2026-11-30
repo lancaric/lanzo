@@ -1,4 +1,323 @@
-// Initial placeholder. Define datasource and models after the database schema is approved.
 generator client {
-  provider = "prisma-client-js"
+  provider            = "prisma-client"
+  output              = "../apps/api/src/generated/prisma"
+  importFileExtension = "ts"
+  previewFeatures     = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Locale {
+  sk
+  en
+
+  @@map("locale")
+}
+
+enum MediaState {
+  pending
+  ready
+  restricted
+  deleting
+
+  @@map("media_state")
+}
+
+enum MediaRole {
+  cover
+  social
+  gallery
+
+  @@map("media_role")
+}
+
+model Category {
+  id           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key          String                @unique
+  sortOrder    Int                   @default(0) @map("sort_order")
+  version      Int                   @default(1)
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime              @default(now()) @map("updated_at") @db.Timestamptz
+  projects     Project[]
+  translations CategoryTranslation[]
+
+  @@map("category")
+}
+
+model CategoryTranslation {
+  parentId  String   @map("parent_id") @db.Uuid
+  locale    Locale
+  label     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  parent    Category @relation(fields: [parentId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([parentId, locale])
+  @@map("category_translation")
+}
+
+model Tag {
+  id           String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key          String           @unique
+  version      Int              @default(1)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime         @default(now()) @map("updated_at") @db.Timestamptz
+  projects     ProjectTag[]
+  translations TagTranslation[]
+
+  @@map("tag")
+}
+
+model TagTranslation {
+  parentId  String   @map("parent_id") @db.Uuid
+  locale    Locale
+  label     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  parent    Tag      @relation(fields: [parentId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([parentId, locale])
+  @@map("tag_translation")
+}
+
+model Project {
+  id           String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  categoryId   String?              @map("category_id") @db.Uuid
+  sortOrder    Int                  @default(0) @map("sort_order")
+  archivedAt   DateTime?            @map("archived_at") @db.Timestamptz
+  version      Int                  @default(1)
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime             @default(now()) @map("updated_at") @db.Timestamptz
+  category     Category?            @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  translations ProjectTranslation[]
+  tags         ProjectTag[]
+
+  @@index([categoryId, sortOrder, id])
+  @@map("project")
+}
+
+model ProjectTag {
+  projectId String  @map("project_id") @db.Uuid
+  tagId     String  @map("tag_id") @db.Uuid
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([projectId, tagId])
+  @@index([tagId, projectId])
+  @@map("project_tag")
+}
+
+model ProjectTranslation {
+  projectId           String            @map("project_id") @db.Uuid
+  locale              Locale
+  publishedRevisionId String?           @map("published_revision_id") @db.Uuid
+  publishedAt         DateTime?         @map("published_at") @db.Timestamptz
+  version             Int               @default(1)
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime          @default(now()) @map("updated_at") @db.Timestamptz
+  project             Project           @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  publishedRevision   ProjectRevision?  @relation("ProjectLive", fields: [projectId, locale, publishedRevisionId], references: [projectId, locale, id], onDelete: Restrict, onUpdate: Restrict)
+  revisions           ProjectRevision[] @relation("ProjectVersions")
+  slugs               ProjectSlug[]
+
+  @@id([projectId, locale])
+  @@index([locale, projectId], map: "project_translation_live_idx", where: { publishedRevisionId: { not: null } })
+  @@map("project_translation")
+}
+
+model ProjectRevision {
+  id                      String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId               String                 @map("project_id") @db.Uuid
+  locale                  Locale
+  basePublishedRevisionId String?                @map("base_published_revision_id") @db.Uuid
+  slug                    String?                @db.VarChar(100)
+  title                   String                 @default("")
+  summary                 String                 @default("")
+  body                    String                 @default("")
+  seoTitle                String?                @map("seo_title")
+  seoDescription          String?                @map("seo_description")
+  createdAt               DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt               DateTime               @default(now()) @map("updated_at") @db.Timestamptz
+  sealedAt                DateTime?              @map("sealed_at") @db.Timestamptz
+  translation             ProjectTranslation     @relation("ProjectVersions", fields: [projectId, locale], references: [projectId, locale], onDelete: Cascade, onUpdate: Restrict)
+  currentFor              ProjectTranslation[]   @relation("ProjectLive")
+  base                    ProjectRevision?       @relation("ProjectBase", fields: [projectId, locale, basePublishedRevisionId], references: [projectId, locale, id], onDelete: Restrict, onUpdate: Restrict)
+  derivedDrafts           ProjectRevision[]      @relation("ProjectBase")
+  placements              ProjectRevisionMedia[]
+
+  @@unique([projectId, locale, id])
+  @@unique([projectId, locale], map: "project_revision_one_draft", where: { sealedAt: null })
+  @@index([projectId, locale, sealedAt])
+  @@index([basePublishedRevisionId])
+  @@map("project_revision")
+}
+
+model ProjectSlug {
+  locale           Locale
+  slug             String             @db.VarChar(100)
+  projectId        String             @map("project_id") @db.Uuid
+  firstPublishedAt DateTime           @default(now()) @map("first_published_at") @db.Timestamptz
+  translation      ProjectTranslation @relation(fields: [projectId, locale], references: [projectId, locale], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([locale, slug])
+  @@index([projectId, locale])
+  @@map("project_slug")
+}
+
+model MediaAsset {
+  id               String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  storageKey       String                 @unique @map("storage_key")
+  state            MediaState             @default(pending)
+  mimeType         String?                @map("mime_type")
+  byteSize         BigInt?                @map("byte_size")
+  width            Int?
+  height           Int?
+  createdByAdminId String                 @map("created_by_admin_id") @db.Uuid
+  version          Int                    @default(1)
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime               @default(now()) @map("updated_at") @db.Timestamptz
+  createdBy        AdminUser              @relation(fields: [createdByAdminId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  placements       ProjectRevisionMedia[]
+  portraits        TestimonialRevision[]
+
+  @@index([state, updatedAt])
+  @@index([createdByAdminId])
+  @@map("media_asset")
+}
+
+model ProjectRevisionMedia {
+  projectRevisionId String          @map("project_revision_id") @db.Uuid
+  mediaAssetId      String          @map("media_asset_id") @db.Uuid
+  role              MediaRole
+  sortOrder         Int             @default(0) @map("sort_order")
+  altText           String          @map("alt_text")
+  caption           String?
+  projectRevision   ProjectRevision @relation(fields: [projectRevisionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  asset             MediaAsset      @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([projectRevisionId, role, sortOrder])
+  @@unique([projectRevisionId, role, mediaAssetId])
+  @@index([mediaAssetId])
+  @@map("project_revision_media")
+}
+
+model Testimonial {
+  id           String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sortOrder    Int                      @default(0) @map("sort_order")
+  withdrawnAt  DateTime?                @map("withdrawn_at") @db.Timestamptz
+  version      Int                      @default(1)
+  createdAt    DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime                 @default(now()) @map("updated_at") @db.Timestamptz
+  translations TestimonialTranslation[]
+
+  @@index([sortOrder, id])
+  @@map("testimonial")
+}
+
+model TestimonialTranslation {
+  testimonialId       String                @map("testimonial_id") @db.Uuid
+  locale              Locale
+  publishedRevisionId String?               @map("published_revision_id") @db.Uuid
+  publishedAt         DateTime?             @map("published_at") @db.Timestamptz
+  version             Int                   @default(1)
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime              @default(now()) @map("updated_at") @db.Timestamptz
+  testimonial         Testimonial           @relation(fields: [testimonialId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  publishedRevision   TestimonialRevision?  @relation("TestimonialLive", fields: [testimonialId, locale, publishedRevisionId], references: [testimonialId, locale, id], onDelete: Restrict, onUpdate: Restrict)
+  revisions           TestimonialRevision[] @relation("TestimonialVersions")
+
+  @@id([testimonialId, locale])
+  @@index([locale, testimonialId], map: "testimonial_translation_live_idx", where: { publishedRevisionId: { not: null } })
+  @@map("testimonial_translation")
+}
+
+model TestimonialRevision {
+  id                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  testimonialId           String                   @map("testimonial_id") @db.Uuid
+  locale                  Locale
+  basePublishedRevisionId String?                  @map("base_published_revision_id") @db.Uuid
+  quoteText               String                   @default("") @map("quote_text")
+  authorName              String                   @default("") @map("author_name")
+  authorContext           String?                  @map("author_context")
+  portraitMediaId         String?                  @map("portrait_media_id") @db.Uuid
+  approvedAt              DateTime?                @map("approved_at") @db.Timestamptz
+  approvalReference       String?                  @map("approval_reference")
+  approvalRevokedAt       DateTime?                @map("approval_revoked_at") @db.Timestamptz
+  sealedAt                DateTime?                @map("sealed_at") @db.Timestamptz
+  createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt               DateTime                 @default(now()) @map("updated_at") @db.Timestamptz
+  translation             TestimonialTranslation   @relation("TestimonialVersions", fields: [testimonialId, locale], references: [testimonialId, locale], onDelete: Cascade, onUpdate: Restrict)
+  currentFor              TestimonialTranslation[] @relation("TestimonialLive")
+  base                    TestimonialRevision?     @relation("TestimonialBase", fields: [testimonialId, locale, basePublishedRevisionId], references: [testimonialId, locale, id], onDelete: Restrict, onUpdate: Restrict)
+  derivedDrafts           TestimonialRevision[]    @relation("TestimonialBase")
+  portrait                MediaAsset?              @relation(fields: [portraitMediaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([testimonialId, locale, id])
+  @@unique([testimonialId, locale], map: "testimonial_revision_one_draft", where: { sealedAt: null })
+  @@index([testimonialId, locale, sealedAt])
+  @@index([basePublishedRevisionId])
+  @@index([portraitMediaId])
+  @@map("testimonial_revision")
+}
+
+model AdminUser {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  identityIssuer  String          @map("identity_issuer")
+  identitySubject String          @map("identity_subject")
+  disabledAt      DateTime?       @map("disabled_at") @db.Timestamptz
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime        @default(now()) @map("updated_at") @db.Timestamptz
+  sessions        AdminSession[]
+  audit           AdminAuditLog[]
+  uploadedMedia   MediaAsset[]
+
+  @@unique([identityIssuer, identitySubject])
+  @@map("admin_user")
+}
+
+model AdminSession {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  adminUserId   String    @map("admin_user_id") @db.Uuid
+  tokenDigest   Bytes     @unique @map("token_digest")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  lastSeenAt    DateTime  @map("last_seen_at") @db.Timestamptz
+  idleExpiresAt DateTime  @map("idle_expires_at") @db.Timestamptz
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz
+  admin         AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([adminUserId, revokedAt])
+  @@index([idleExpiresAt])
+  @@index([expiresAt])
+  @@map("admin_session")
+}
+
+model AdminAuditLog {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorAdminId String    @map("actor_admin_id") @db.Uuid
+  action       String
+  targetEntity String    @map("target_entity")
+  targetId     String    @map("target_id") @db.Uuid
+  locale       Locale?
+  occurredAt   DateTime  @default(now()) @map("occurred_at") @db.Timestamptz
+  actor        AdminUser @relation(fields: [actorAdminId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([actorAdminId, occurredAt])
+  @@index([targetEntity, targetId, occurredAt])
+  @@index([occurredAt])
+  @@map("admin_audit_log")
+}
+
+/// Short-lived server-side transaction state for the approved OIDC flow.
+model AdminSignInAttempt {
+  browserDigest Bytes    @id @map("browser_digest")
+  state         String
+  nonce         String
+  verifier      String
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz
+
+  @@index([expiresAt])
+  @@map("admin_sign_in_attempt")
 }

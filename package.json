@@ -3,14 +3,31 @@
   "private": true,
   "version": "0.1.0",
   "packageManager": "pnpm@10.0.0",
-  "scripts": {
-    "dev": "pnpm --parallel --filter @lanzo/web --filter @lanzo/api dev",
-    "dev:web": "pnpm --filter @lanzo/web dev",
-    "dev:api": "pnpm --filter @lanzo/api dev",
-    "build": "pnpm -r build",
-    "lint": "pnpm -r lint",
-    "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+  "engines": {
+    "node": ">=22.19.0 <23"
   },
-  "devDependencies": {}
+  "scripts": {
+    "dev": "pnpm db:generate && pnpm --filter @lanzo/shared build && pnpm --filter @lanzo/api dev",
+    "dev:web": "pnpm dev",
+    "dev:api": "pnpm dev",
+    "build": "pnpm db:generate && pnpm -r build",
+    "start": "pnpm --filter @lanzo/api start",
+    "lint": "eslint .",
+    "typecheck": "pnpm db:generate && pnpm --filter @lanzo/shared build && pnpm -r typecheck",
+    "format:check": "prettier --check --end-of-line auto package.json pnpm-workspace.yaml eslint.config.mjs prisma.config.ts .github/workflows/ci.yml \"apps/*/package.json\" \"apps/*/tsconfig.json\" \"apps/api/src/*.ts\" \"apps/api/src/admin/*.ts\" \"apps/api/src/database/*.ts\" apps/web/index.html apps/web/vite.config.ts \"apps/web/src/**/*.{ts,tsx,css}\" \"packages/*/*.json\" \"packages/shared/src/*.ts\" \"tests/integration/*.mjs\"",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "test:database": "pnpm build && node --test tests/integration/database.test.mjs",
+    "test": "pnpm build && node --test tests/integration/foundation.test.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^22.19.0",
+    "eslint": "^10.0.0",
+    "playwright": "^1.65.1",
+    "prettier": "^3.10.1",
+    "prisma": "7.10.1",
+    "typescript": "~6.0.0",
+    "typescript-eslint": "^8.74.0"
+  }
 }
