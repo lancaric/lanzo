@@ -1,0 +1,87 @@
+import express, { Router } from "express";
+import { z } from "zod";
+import { ApiError } from "../database/client.ts";
+import type { Database } from "../database/client.ts";
+import { readImage, uploadImage } from "../database/media.ts";
+
+export function mediaRoutes(database: Database, directory: string | undefined) {
+  const router = Router();
+  router.get("/media", async (_req, res) => {
+    const assets = await database.mediaAsset.findMany({
+      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      select: {
+        id: true,
+        state: true,
+        width: true,
+        height: true,
+        version: true,
+        placements: {
+          where: { projectRevision: { currentFor: { some: {} } } },
+          select: {
+            projectRevision: {
+              select: {
+                currentFor: {
+                  select: { projectId: true, locale: true, version: true },
+                },
+              },
+            },
+          },
+        },
+        portraits: {
+          where: { currentFor: { some: {} } },
+          select: {
+            currentFor: {
+              select: { testimonialId: true, locale: true, version: true },
+            },
+          },
+        },
+      },
+    });
+    res.json(
+      assets.map(({ placements, portraits, ...asset }) => ({
+        ...asset,
+        translations: Object.fromEntries([
+          ...placements.flatMap(({ projectRevision }) =>
+            projectRevision.currentFor.map(({ projectId, locale, version }) => [
+              "project:" + projectId + ":" + locale,
+              version,
+            ]),
+          ),
+          ...portraits.flatMap(({ currentFor }) =>
+            currentFor.map(({ testimonialId, locale, version }) => [
+              "testimonial:" + testimonialId + ":" + locale,
+              version,
+            ]),
+          ),
+        ]),
+      })),
+    );
+  });
+  router.get("/media/:id/content", async (req, res) => {
+    if (!directory) throw new ApiError(404, "not_found");
+    const id = z.uuid().parse(req.params.id).toLowerCase();
+    res
+      .set("Cross-Origin-Resource-Policy", "same-origin")
+      .type("image/webp")
+      .send(await readImage(database, directory, id, true));
+  });
+  router.post(
+    "/media",
+    express.raw({ type: () => true, limit: "8mb", inflate: false }),
+    async (req, res) => {
+      if (!directory) throw new ApiError(503, "media_storage_unavailable");
+      res
+        .status(201)
+        .json(
+          await uploadImage(
+            database,
+            directory,
+            res.locals.session.adminId,
+            req.body,
+            req.get("content-type") ?? "",
+          ),
+        );
+    },
+  );
+  return router;
+}

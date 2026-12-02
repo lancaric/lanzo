@@ -9,6 +9,7 @@ import {
 import type { Database } from "../database/client.ts";
 import type { OidcSettings } from "./config.ts";
 import { contentRoutes } from "./content-routes.ts";
+import { mediaRoutes } from "./media-routes.ts";
 import { oidcRouter } from "./oidc.ts";
 import type { OidcTransport } from "./oidc.ts";
 import {
@@ -25,6 +26,7 @@ export function adminApi(
   origin: string,
   oidc?: OidcSettings,
   oidcTransport?: OidcTransport,
+  mediaDirectory?: string,
 ) {
   const router = Router();
   router.use((_req, res, next) => {
@@ -69,6 +71,7 @@ export function adminApi(
     res.sendStatus(204);
   });
 
+  router.use(mediaRoutes(database, mediaDirectory));
   router.use(express.json({ limit: "128kb" }));
   router.use((req, res, next) => {
     res.locals.actor = res.locals.session.adminId;
@@ -89,7 +92,9 @@ export function adminApi(
         ? new ApiError(400, "invalid_request")
         : error.type === "entity.too.large"
           ? new ApiError(413, "payload_too_large")
-          : translateDatabaseError(error);
+          : error.type === "encoding.unsupported"
+            ? new ApiError(415, "unsupported_encoding")
+            : translateDatabaseError(error);
     if (failure.status === 500) console.error("Admin request failed");
     res.status(failure.status).json({ error: { code: failure.code } });
   };

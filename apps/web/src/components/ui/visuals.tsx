@@ -3,6 +3,16 @@ import type { ReactNode } from "react";
 const symbols = {
   arrow: <path d="M5 12h14m-6-6 6 6-6 6" />,
   diagonal: <path d="M6 18 18 6M8 6h10v10" />,
+  external: <path d="M13 4h7v7m0-7-9 9m7-1v7H5V6h7" />,
+  grid: (
+    <g fill="currentColor" stroke="none">
+      {[5.5, 12, 18.5].flatMap((y) =>
+        [5.5, 12, 18.5].map((x) => (
+          <circle key={`${x}-${y}`} cx={x} cy={y} r={2.15} />
+        )),
+      )}
+    </g>
+  ),
   down: <path d="M12 4v15m-6-6 6 6 6-6" />,
   chevron: <path d="m9 6 6 6-6 6" />,
   menu: <path d="M3 6h18M3 12h18M3 18h18" />,

@@ -16,6 +16,7 @@ Clean starter repository for the LANZO personal portfolio and CMS.
 ## Initial setup
 
 Requirements:
+
 - Node.js LTS
 - pnpm
 - PostgreSQL (when database implementation begins)
@@ -44,9 +45,11 @@ Run both:
 pnpm dev
 ```
 
-The initial scaffold intentionally contains placeholders rather than a finished application.
-The first Codex task should inspect this repository, confirm the rendering strategy (SSR/SSG
-for public pages), and implement the foundation without building the full site in one step.
+## Database-backed content and editor
+
+Configure the selected site's database URL using the [database runbook](prisma/README.md). With a database configured, the homepage and localized project details read published revisions. The editorial workspace is available at `/admin/`. It uses the Phase 5 session and OIDC configuration for owner access.
+
+Set `LANZO_MEDIA_DIR` to an absolute private directory outside the checkout to enable uploads. Use persistent storage in deployed environments. The [Phase 6 report](docs/PHASE_6_REPORT.md) documents the editorial workflow, media rules, detail layout and test results.
 
 ## Design references
 

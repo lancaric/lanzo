@@ -138,6 +138,10 @@ model ProjectRevision {
   body                    String                 @default("")
   seoTitle                String?                @map("seo_title")
   seoDescription          String?                @map("seo_description")
+  showLiveDemo            Boolean                @default(false) @map("show_live_demo")
+  liveDemoUrl             String?                @map("live_demo_url") @db.VarChar(2048)
+  showGitHub              Boolean                @default(false) @map("show_github")
+  githubUrl               String?                @map("github_url") @db.VarChar(2048)
   createdAt               DateTime               @default(now()) @map("created_at") @db.Timestamptz
   updatedAt               DateTime               @default(now()) @map("updated_at") @db.Timestamptz
   sealedAt                DateTime?              @map("sealed_at") @db.Timestamptz

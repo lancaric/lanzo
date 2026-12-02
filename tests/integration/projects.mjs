@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { get } from "node:http";
+import {
+  interfaceFixture,
+  nextProjectFixture,
+  previousProjectFixture,
+} from "../../apps/web/src/content/project-fixtures.ts";
 
 const { fetch } = globalThis;
 const canonicalOrigin = "https://lanzo.sk";
@@ -9,6 +14,116 @@ const enProject = "/en/projects/interface-example/";
 const skOnly = "/sk/projekty/ukazka-hostingu/";
 const draft = "/en/projects/hosting-example-draft/";
 const paths = { sk: skProject, en: enProject };
+
+const neighbours = { sk: "/sk/projekty/", en: "/en/projects/" };
+const neighbourPaths = Object.entries(neighbours).flatMap(([locale, prefix]) =>
+  [previousProjectFixture, nextProjectFixture].map(
+    (fixture) => prefix + fixture[locale].slug + "/",
+  ),
+);
+const featureTitles = {
+  en: ["Localized publishing", "Private drafts", "Accessible gallery"],
+  sk: [
+    "Publikovanie pre každý jazyk",
+    "Súkromné koncepty",
+    "Prístupná galéria",
+  ],
+};
+
+export function assertInterfaceFixtureHtml(
+  html,
+  locale,
+  {
+    outcomeImage = interfaceFixture[locale].gallery[0].src,
+    demo = interfaceFixture[locale].liveDemoUrl,
+    github = interfaceFixture[locale].githubUrl,
+  } = {},
+) {
+  const fixture = interfaceFixture[locale];
+  const article = /<article class="project-detail">[\s\S]*?<\/article>/.exec(
+    html,
+  )?.[0];
+  assert.ok(article, "Project article missing in " + locale);
+  for (const component of [
+    "project-detail__breadcrumb",
+    "project-detail__thread",
+    "project-gallery",
+    "project-gallery__controls",
+    "project-overview",
+  ]) {
+    assert.ok(
+      article.includes('class="' + component + '"'),
+      component + " missing in " + locale,
+    );
+  }
+  assert.ok(article.includes("<dd>" + fixture.category + "</dd>"));
+  assert.ok(article.includes("<dd>" + fixture.tags[0] + "</dd>"));
+  const features =
+    /<section class="project-features[^"]*"[^>]*>[\s\S]*?<\/section>/.exec(
+      article,
+    )?.[0];
+  assert.ok(features, "Feature section missing in " + locale);
+  assert.deepEqual(
+    [...features.matchAll(/<h3>([^<]+)<\/h3>/g)].map(([, title]) => title),
+    featureTitles[locale],
+  );
+  const outcome =
+    /<section class="shell project-outcome[^"]*"[^>]*>[\s\S]*?<\/section>/.exec(
+      article,
+    )?.[0];
+  assert.ok(outcome, "Outcome missing in " + locale);
+  assert.ok(outcome.includes('src="' + outcomeImage + '"'));
+  assert.ok(outcome.includes('alt="' + fixture.gallery[0].alt + '"'));
+  assert.ok(
+    outcome.includes(
+      "<p>" + fixture.body.split("\noutcome: ")[1].split("\n")[0] + "</p>",
+    ),
+  );
+  for (const [kind, url, label] of [
+    ["demo", demo, locale === "sk" ? "Otvoriť živú ukážku" : "View live demo"],
+    [
+      "github",
+      github,
+      locale === "sk" ? "Zobraziť na GitHube" : "View on GitHub",
+    ],
+  ]) {
+    if (url) {
+      assert.ok(
+        outcome.includes(
+          "project-outcome__" +
+            kind +
+            '" href="' +
+            url +
+            '" target="_blank" rel="noopener noreferrer"',
+        ),
+      );
+      assert.ok(outcome.includes(label));
+    } else {
+      assert.ok(!outcome.includes("project-outcome__" + kind));
+    }
+  }
+  for (const [direction, adjacent] of [
+    ["previous", previousProjectFixture],
+    ["next", nextProjectFixture],
+  ]) {
+    assert.ok(
+      article.includes(
+        'class="project-neighbours__' +
+          direction +
+          '" href="' +
+          neighbours[locale] +
+          adjacent[locale].slug +
+          '/"',
+      ),
+    );
+  }
+  const grid = /<a class="project-neighbours__all"[\s\S]*?<\/a>/.exec(
+    article,
+  )?.[0];
+  assert.ok(grid?.includes('href="/' + locale + '/#projects"'));
+  assert.equal([...grid.matchAll(/<circle /g)].length, 9);
+  assert.match(html, /<footer\b/);
+}
 
 // Use node:http to send an explicit Host header on the wire.
 function requestWithHost(url, host) {
@@ -58,7 +173,7 @@ async function assertIndexFiles(origin, mode, headers = {}) {
   } else {
     assert.equal(rules, "User-agent: *\nDisallow: /\n");
     assert.equal(sitemap.headers.get("x-robots-tag"), "noindex");
-    expected.push(skProject, enProject, skOnly);
+    expected.push(skProject, enProject, skOnly, ...neighbourPaths);
   }
   assert.deepEqual(
     sitemapUrls(await sitemap.text()),
@@ -130,6 +245,7 @@ export async function verifyProjectRoutes(t, browser, origin, production) {
             origin + paths[locale] + "?source=browser",
           );
           assert.equal(result.status(), 200);
+          assertInterfaceFixtureHtml(await result.text(), locale);
           assert.equal(await page.locator("html").getAttribute("lang"), locale);
           assert.equal(
             await page.getByRole("heading", { level: 1 }).textContent(),
@@ -168,7 +284,7 @@ export async function verifyProjectRoutes(t, browser, origin, production) {
           assert.equal(await meta("description"), description);
           assert.equal(
             await meta("image:alt"),
-            await page.locator("article img").getAttribute("alt"),
+            await page.locator(".project-gallery img").getAttribute("alt"),
           );
           assert.deepEqual(
             JSON.parse(
@@ -261,6 +377,11 @@ export async function verifyProjectRoutes(t, browser, origin, production) {
         });
         try {
           await page.goto(origin + enProject);
+          await page.getByRole("button", { name: "Next image" }).click();
+          await page
+            .locator(".project-gallery")
+            .getByAltText(interfaceFixture.en.gallery[0].alt)
+            .waitFor();
           await page.getByRole("button", { name: "Menu" }).click();
           const dialog = page.getByRole("dialog");
           await dialog
@@ -314,7 +435,7 @@ export async function verifyProjectDeployment(t, startServer) {
         );
         assert.doesNotMatch(
           html,
-          /ukazka-rozhrania|interface-example|hosting-example-draft/,
+          /ukazka-rozhrania|interface-example|hosting-example-draft|demo\.example|repository\.example/,
         );
         const [, script] = html.match(/src="(\/assets\/[^"]+\.js)"/);
         const entry = await fetch(origin + script);
@@ -322,7 +443,7 @@ export async function verifyProjectDeployment(t, startServer) {
         assert.match(entry.headers.get("cache-control"), /immutable/);
         assert.doesNotMatch(
           await entry.text(),
-          /ukazka-rozhrania|interface-example|hosting-example-draft|Web interface example/,
+          /ukazka-rozhrania|interface-example|hosting-example-draft|Web interface example|demo\.example|repository\.example/,
         );
       }
       for (const path of [
@@ -330,6 +451,7 @@ export async function verifyProjectDeployment(t, startServer) {
         enProject,
         enProject.slice(0, -1),
         skOnly,
+        ...neighbourPaths,
         draft,
         "/preview/",
         "/en/projects/interface-example/?preview=true",

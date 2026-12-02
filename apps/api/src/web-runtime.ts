@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { fileURLToPath } from "node:url";
-import type { RenderPublicPage, RenderSitemap, SiteMode } from "@lanzo/shared";
+import type {
+  PublicCatalog,
+  RenderPublicPage,
+  RenderSitemap,
+  SiteMode,
+  WebPageOverride,
+} from "@lanzo/shared";
 import express from "express";
 import type { Express } from "express";
 
@@ -13,6 +19,7 @@ type ServerEntry = {
 };
 type Render = (
   pathname: string,
+  override?: WebPageOverride,
 ) => ReturnType<RenderPublicPage> | Promise<ReturnType<RenderPublicPage>>;
 
 export async function configureWeb(
@@ -20,6 +27,7 @@ export async function configureWeb(
   server: Server,
   production: boolean,
   siteMode: SiteMode,
+  catalog?: (pathname?: string) => Promise<PublicCatalog>,
 ): Promise<{ render: Render; sitemap: () => string | Promise<string> }> {
   if (production) {
     const template = await readFile(
@@ -47,9 +55,15 @@ export async function configureWeb(
     );
     app.use("/media", (_req, res) => res.sendStatus(404));
     return {
-      render: (pathname) =>
-        entry.renderPublicPage(pathname, template, siteMode),
-      sitemap: () => entry.renderSitemap(siteMode),
+      render: async (pathname, override) =>
+        entry.renderPublicPage(
+          pathname,
+          template,
+          siteMode,
+          override ? undefined : await catalog?.(pathname),
+          override,
+        ),
+      sitemap: async () => entry.renderSitemap(siteMode, await catalog?.()),
     };
   }
 
@@ -63,19 +77,25 @@ export async function configureWeb(
   const loadEntry = () =>
     vite.ssrLoadModule("/src/entry-server.tsx") as Promise<ServerEntry>;
   return {
-    async render(pathname) {
+    async render(pathname, override) {
       const source = await readFile(new URL("index.html", webRoot), "utf8");
       const template = await vite.transformIndexHtml(pathname, source);
       try {
         const entry = await loadEntry();
-        return entry.renderPublicPage(pathname, template, siteMode);
+        return entry.renderPublicPage(
+          pathname,
+          template,
+          siteMode,
+          override ? undefined : await catalog?.(pathname),
+          override,
+        );
       } catch (error) {
         if (error instanceof Error) vite.ssrFixStacktrace(error);
         throw error;
       }
     },
     async sitemap() {
-      return (await loadEntry()).renderSitemap(siteMode);
+      return (await loadEntry()).renderSitemap(siteMode, await catalog?.());
     },
   };
 }

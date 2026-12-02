@@ -49,8 +49,12 @@ export function PublicApp(page: PublicPage) {
           <>
             <Hero copy={copy.hero} />
             <About copy={copy.about} />
-            <Projects copy={copy.projects} links={page.projectLinks} />
-            <Testimonials copy={copy.testimonials} />
+            <Projects
+              copy={copy.projects}
+              links={page.projectLinks}
+              projects={page.projects}
+            />
+            <Testimonials copy={copy.testimonials} quotes={page.testimonials} />
             <Journey copy={copy.journey} />
             <Interests copy={copy.interests} />
             <Thoughts copy={copy.thoughts} />
@@ -60,6 +64,7 @@ export function PublicApp(page: PublicPage) {
           <ProjectDetailPage
             project={page.project}
             locale={locale}
+            preview={page.preview}
             nav={copy.nav}
             copy={copy.projectDetail}
           />

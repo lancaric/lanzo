@@ -2,6 +2,8 @@ import { canonicalOrigin, localePaths } from "@lanzo/shared";
 import type {
   Locale,
   ProjectLinks,
+  PublicCatalog,
+  PublicProjectGroup,
   PublicPage,
   RenderSitemap,
   SiteMode,
@@ -11,14 +13,19 @@ import { publishedProjects } from "./content/projects.server";
 export function resolvePublicPage(
   pathname: string,
   siteMode: SiteMode,
-): PublicPage | { redirect: string } {
+  catalog?: PublicCatalog,
+): PublicPage | { redirect: string; status?: 307 | 308 } {
   const locale: Locale =
     pathname === "/en" || pathname.startsWith(localePaths.en) ? "en" : "sk";
   if (pathname === "/" || pathname === "/sk" || pathname === "/en") {
     return { redirect: localePaths[locale] };
   }
 
-  const projects = publishedProjects(siteMode);
+  const projects: PublicProjectGroup[] =
+    catalog?.projects ?? publishedProjects(siteMode);
+  const localPages = projects.flatMap((project) =>
+    project.pages.filter((page) => page.locale === locale),
+  );
   if (pathname === localePaths[locale]) {
     const projectLinks: ProjectLinks = {};
     for (const project of projects) {
@@ -30,13 +37,33 @@ export function resolvePublicPage(
         };
       }
     }
-    return { locale, kind: "home", status: 200, projectLinks };
+    return {
+      locale,
+      kind: "home",
+      status: 200,
+      projectLinks,
+      projects:
+        catalog &&
+        localPages.map(({ path, detail }) => ({
+          href: path,
+          title: detail.title,
+          description: detail.description,
+          image: detail.image,
+          tags: detail.tags,
+        })),
+      testimonials: catalog?.testimonials[locale],
+    };
   }
   const canonicalPath = pathname.endsWith("/") ? pathname : pathname + "/";
+  if (catalog?.alias?.from === canonicalPath)
+    return { redirect: catalog.alias.to, status: 307 };
   for (const project of projects) {
     const local = project.pages.find((page) => page.path === canonicalPath);
     if (!local) continue;
     if (pathname !== canonicalPath) return { redirect: canonicalPath };
+    const index = localPages.findIndex((page) => page.path === local.path);
+    const previous = localPages[index - 1],
+      next = localPages[index + 1];
     return {
       locale,
       status: 200,
@@ -44,16 +71,23 @@ export function resolvePublicPage(
       paths: Object.fromEntries(
         project.pages.map((page) => [page.locale, page.path]),
       ),
-      project: local.detail,
+      project: {
+        ...local.detail,
+        previous: previous && {
+          href: previous.path,
+          title: previous.detail.title,
+        },
+        next: next && { href: next.path, title: next.detail.title },
+      },
     };
   }
   return { locale, kind: "not-found", status: 404 };
 }
 
-export const renderSitemap: RenderSitemap = (siteMode) => {
+export const renderSitemap: RenderSitemap = (siteMode, catalog) => {
   const paths = [
     ...Object.values(localePaths),
-    ...publishedProjects(siteMode).flatMap(({ pages }) =>
+    ...(catalog?.projects ?? publishedProjects(siteMode)).flatMap(({ pages }) =>
       pages.map(({ path }) => path),
     ),
   ];

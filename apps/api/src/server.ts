@@ -6,7 +6,14 @@ import { configureWeb } from "./web-runtime.ts";
 import { configureSiteAccess } from "./site-access.ts";
 import { readAdminConfig } from "./admin/config.ts";
 import { adminApi } from "./admin/api.ts";
-import { createDatabase } from "./database/client.ts";
+import { ApiError, createDatabase } from "./database/client.ts";
+import { mediaDirectory, readImage } from "./database/media.ts";
+import {
+  loadProjectPreview,
+  loadPublicCatalog,
+} from "./database/public-catalog.ts";
+import { authenticate } from "./admin/sessions.ts";
+import { z } from "zod";
 
 async function main() {
   const production = process.argv.includes("--production");
@@ -20,6 +27,9 @@ async function main() {
   const app = express();
   const server = createServer(app);
   const admin = readAdminConfig(process.env, siteMode);
+  const database = admin && createDatabase(admin.databaseUrl);
+  const media =
+    database && (await mediaDirectory(process.env.LANZO_MEDIA_DIR, siteMode));
 
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
@@ -34,9 +44,11 @@ async function main() {
   app.get("/api/health", (_req, res) =>
     res.set("Cache-Control", "no-store").json({ status: "ok" }),
   );
-  if (admin) {
-    const database = createDatabase(admin.databaseUrl);
-    app.use("/api/admin", adminApi(database, admin.origin, admin.oidc));
+  if (admin && database) {
+    app.use(
+      "/api/admin",
+      adminApi(database, admin.origin, admin.oidc, undefined, media),
+    );
     server.once(
       "close",
       () =>
@@ -47,12 +59,73 @@ async function main() {
   }
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
 
+  if (database && media)
+    app.get("/project-media/:id", async (req, res) => {
+      res.set({
+        "Cache-Control": "no-store",
+        "Cross-Origin-Resource-Policy": "same-origin",
+      });
+      const id = z.uuid().safeParse(req.params.id);
+      if (!id.success) throw new ApiError(404, "not_found");
+      res
+        .type("image/webp")
+        .send(await readImage(database, media, id.data.toLowerCase(), false));
+    });
+
   const { render, sitemap } = await configureWeb(
     app,
     server,
     production,
     siteMode,
+    database &&
+      (async (pathname) => {
+        try {
+          return await loadPublicCatalog(database, Boolean(media), pathname);
+        } catch {
+          throw new ApiError(503, "catalog_unavailable");
+        }
+      }),
   );
+  if (database) {
+    app.get("/admin/", async (req, res) => {
+      const response = await render(req.path, {
+        kind: "admin",
+        status: 200,
+        locale: "en",
+        oidc: Boolean(admin?.oidc),
+      });
+      if ("html" in response)
+        res
+          .set({
+            "Cache-Control": "private, no-store",
+            "X-Robots-Tag": "noindex",
+            "Referrer-Policy": "no-referrer",
+          })
+          .type("html")
+          .send(response.html);
+    });
+    app.get("/admin/preview/:id", async (req, res) => {
+      res.set({
+        "Cache-Control": "private, no-store",
+        "X-Robots-Tag": "noindex",
+        "Referrer-Policy": "no-referrer",
+      });
+      await authenticate(database, req);
+      const id = z.uuid().safeParse(req.params.id);
+      if (!id.success) throw new ApiError(404, "not_found");
+      const preview = await loadProjectPreview(
+        database,
+        id.data,
+        Boolean(media),
+      );
+      const response = await render(req.path, preview);
+      if ("html" in response)
+        res
+          .set("Content-Language", preview.locale)
+          .type("html")
+          .send(response.html);
+    });
+  }
   app.get("/sitemap.xml", async (_req, res) => {
     res
       .set("Cache-Control", "no-store")
@@ -64,7 +137,8 @@ async function main() {
     const result = await render(pathname);
     if ("redirect" in result) {
       const query = req.url.slice(pathname.length);
-      res.redirect(308, `${result.redirect}${query}`);
+      if (database) res.set("Cache-Control", "no-store");
+      res.redirect(result.status ?? 308, `${result.redirect}${query}`);
       return;
     }
 
@@ -83,12 +157,12 @@ async function main() {
       next(error);
       return;
     }
-    console.error(error);
+    if (!(error instanceof ApiError)) console.error("Public request failed");
     res
       .set("X-Robots-Tag", "noindex")
-      .status(500)
+      .status(error instanceof ApiError ? error.status : 500)
       .type("text")
-      .send("Internal server error");
+      .send(error instanceof ApiError ? error.code : "Internal server error");
   };
   app.use(handleError);
 

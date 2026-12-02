@@ -21,17 +21,28 @@ export function PublicHead({ page }: { page: PublicPage }) {
   }
 
   const project = page.kind === "project" ? page.project : undefined;
+  if (page.kind === "project" && page.preview)
+    return (
+      <>
+        <title>{copy.projectDetail.preview} · LANZO.</title>
+        <meta name="robots" content="noindex" />
+      </>
+    );
   const paths = page.kind === "project" ? page.paths : localePaths;
   const canonical = canonicalOrigin + paths[locale];
-  const title = project ? `${project.title} | LANZO.` : copy.meta.title;
-  const description = project?.description ?? copy.meta.description;
-  const image = canonicalOrigin + (project?.image.src ?? "/media/hero.webp");
-  const imageAlt = project?.image.alt ?? copy.hero.image;
+  const title = project
+    ? `${project.seoTitle ?? project.title} | LANZO.`
+    : copy.meta.title;
+  const description =
+    project?.seoDescription ?? project?.description ?? copy.meta.description;
+  const share = project?.socialImage ?? project?.image;
+  const image = canonicalOrigin + (share?.src ?? "/media/hero.webp");
+  const imageAlt = share?.alt ?? copy.hero.image;
   const structured = {
     "@context": "https://schema.org",
     "@type": "WebPage",
     name: project?.title ?? title,
-    description,
+    description: project?.description ?? description,
     url: canonical,
     inLanguage: locale,
     image,

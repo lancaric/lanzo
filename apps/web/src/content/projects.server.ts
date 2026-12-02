@@ -1,8 +1,18 @@
-import { localePaths } from "@lanzo/shared";
+import { localePaths, projectPath } from "@lanzo/shared";
 import type { Locale, ProjectDetail, SiteMode } from "@lanzo/shared";
+import {
+  interfaceFixture,
+  nextProjectFixture,
+  previousProjectFixture,
+} from "./project-fixtures";
+import type { ProjectFixtureTranslation } from "./project-fixtures";
 
 type Translation =
-  | ({ status: "published"; slug: string } & Omit<ProjectDetail, "fixture">)
+  | {
+      status: "published";
+      slug: string;
+      detail: Omit<ProjectDetail, "fixture">;
+    }
   | { status: "draft"; slug: string };
 
 type Project = {
@@ -12,35 +22,39 @@ type Project = {
   translations: Partial<Record<Locale, Translation>>;
 };
 
+function published({
+  slug,
+  ...detail
+}: ProjectFixtureTranslation): Translation {
+  return { status: "published", slug, detail };
+}
+
 const projects: Project[] = [
+  {
+    id: "fixture-network-monitoring",
+    category: "",
+    fixture: true,
+    translations: {
+      sk: published(previousProjectFixture.sk),
+      en: published(previousProjectFixture.en),
+    },
+  },
   {
     id: "fixture-interface",
     category: "software",
     fixture: true,
     translations: {
-      sk: {
-        status: "published",
-        slug: "ukazka-rozhrania",
-        title: "Ukážka webového rozhrania",
-        description:
-          "Testovacia stránka pre slovenskú verziu detailu projektu.",
-        body: "Na tejto ukážke sa overuje zobrazenie popisu, ilustračného obrázka a odkazu na anglickú verziu.",
-        image: {
-          src: "/media/software.webp",
-          alt: "Ilustračný obrázok monitora s webovým rozhraním",
-        },
-      },
-      en: {
-        status: "published",
-        slug: "interface-example",
-        title: "Web interface example",
-        description: "A test page for the English project detail layout.",
-        body: "This example exercises the description, illustrative image and link to the Slovak version.",
-        image: {
-          src: "/media/software.webp",
-          alt: "Illustration of a monitor displaying a web interface",
-        },
-      },
+      sk: published(interfaceFixture.sk),
+      en: published(interfaceFixture.en),
+    },
+  },
+  {
+    id: "fixture-home-server",
+    category: "",
+    fixture: true,
+    translations: {
+      sk: published(nextProjectFixture.sk),
+      en: published(nextProjectFixture.en),
     },
   },
   {
@@ -48,8 +62,7 @@ const projects: Project[] = [
     category: "hosting",
     fixture: true,
     translations: {
-      sk: {
-        status: "published",
+      sk: published({
         slug: "ukazka-hostingu",
         title: "Ukážka vlastného hostingu",
         description:
@@ -59,13 +72,12 @@ const projects: Project[] = [
           src: "/media/services.webp",
           alt: "Ilustrácia oblaku nad horskou krajinou",
         },
-      },
+      }),
       en: { status: "draft", slug: "hosting-example-draft" },
     },
   },
 ];
 
-const projectSegments = { sk: "projekty", en: "projects" } as const;
 const locales = Object.keys(localePaths) as Locale[];
 
 export function publishedProjects(mode: SiteMode) {
@@ -75,12 +87,12 @@ export function publishedProjects(mode: SiteMode) {
       const pages = locales.flatMap((locale) => {
         const translation = translations[locale];
         if (translation?.status !== "published") return [];
-        const { slug, title, description, body, image } = translation;
+        const { slug, detail } = translation;
         return [
           {
             locale,
-            path: `${localePaths[locale]}${projectSegments[locale]}/${slug}/`,
-            detail: { title, description, body, image, fixture },
+            path: projectPath(locale, slug),
+            detail: { ...detail, fixture },
           },
         ];
       });

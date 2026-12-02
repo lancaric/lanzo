@@ -1,4 +1,8 @@
-import type { ProjectLinks } from "@lanzo/shared";
+import type {
+  ProjectCard,
+  ProjectLinks,
+  PublicTestimonial,
+} from "@lanzo/shared";
 import type { Messages } from "../i18n/messages";
 import { ActionLink, Icon, SectionTitle } from "../components/ui/visuals";
 
@@ -74,9 +78,11 @@ export function About({ copy }: { copy: Messages["about"] }) {
 export function Projects({
   copy,
   links,
+  projects,
 }: {
   copy: Messages["projects"];
   links: ProjectLinks;
+  projects?: ProjectCard[];
 }) {
   return (
     <section
@@ -91,36 +97,72 @@ export function Projects({
             eyebrow={copy.eyebrow}
             title={copy.title}
           />
-          <p className="section-status">{copy.status}</p>
+          {(!projects || !projects.length) && (
+            <p className="section-status">{copy.status}</p>
+          )}
         </div>
         <ul className="card-grid">
-          {copy.cards.map((card, index) => {
-            const detail = links[card.category];
-            return (
-              <li className="image-card project-card" key={card.title}>
-                <div className="image-card__media">
-                  <EditorialImage name={projectImages[index]} />
-                </div>
-                <div className="image-card__body">
-                  <h3>{card.title}</h3>
-                  <p>{card.description}</p>
-                  <ul className="tags">
-                    {card.tags.map((tag) => (
-                      <li key={tag}>{tag}</li>
-                    ))}
-                  </ul>
-                  {detail && <a href={detail.href}>{detail.title}</a>}
-                </div>
-              </li>
-            );
-          })}
+          {projects
+            ? projects.map((project) => (
+                <li className="image-card project-card" key={project.href}>
+                  {project.image && (
+                    <div className="image-card__media">
+                      <img
+                        src={project.image.src}
+                        alt={project.image.alt}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    </div>
+                  )}
+                  <div className="image-card__body">
+                    <h3>
+                      <a href={project.href}>{project.title}</a>
+                    </h3>
+                    <p>{project.description}</p>
+                    {!!project.tags?.length && (
+                      <ul className="tags">
+                        {project.tags.map((tag, i) => (
+                          <li key={i}>{tag}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </li>
+              ))
+            : copy.cards.map((card, index) => {
+                const detail = links[card.category];
+                return (
+                  <li className="image-card project-card" key={card.title}>
+                    <div className="image-card__media">
+                      <EditorialImage name={projectImages[index]} />
+                    </div>
+                    <div className="image-card__body">
+                      <h3>{card.title}</h3>
+                      <p>{card.description}</p>
+                      <ul className="tags">
+                        {card.tags.map((tag) => (
+                          <li key={tag}>{tag}</li>
+                        ))}
+                      </ul>
+                      {detail && <a href={detail.href}>{detail.title}</a>}
+                    </div>
+                  </li>
+                );
+              })}
         </ul>
       </div>
     </section>
   );
 }
 
-export function Testimonials({ copy }: { copy: Messages["testimonials"] }) {
+export function Testimonials({
+  copy,
+  quotes,
+}: {
+  copy: Messages["testimonials"];
+  quotes?: PublicTestimonial[];
+}) {
   return (
     <section
       id="testimonials"
@@ -134,10 +176,36 @@ export function Testimonials({ copy }: { copy: Messages["testimonials"] }) {
           title={copy.title}
         />
         <p className="testimonials__intro">{copy.body}</p>
-        <div className="quote-card">
-          <span aria-hidden="true">“</span>
-          <p>{copy.empty}</p>
-        </div>
+        {quotes?.length ? (
+          <div className="card-grid">
+            {quotes.map(({ id, quote, author, context, portrait }) => (
+              <figure className="quote-card" key={id}>
+                <span aria-hidden="true">“</span>
+                <blockquote>{quote}</blockquote>
+                <figcaption>
+                  {portrait && (
+                    <img
+                      src={portrait}
+                      alt=""
+                      width="40"
+                      height="40"
+                      loading="lazy"
+                    />
+                  )}
+                  <div>
+                    <strong>{author}</strong>
+                    {context && <p>{context}</p>}
+                  </div>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        ) : (
+          <div className="quote-card">
+            <span aria-hidden="true">“</span>
+            <p>{copy.empty}</p>
+          </div>
+        )}
       </div>
     </section>
   );

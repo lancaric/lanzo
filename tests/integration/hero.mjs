@@ -367,16 +367,31 @@ export async function verifyHero(t, browser, origin) {
     async () => {
       const page = await browser.newPage({
         viewport: { width: 800, height: 800 },
+        reducedMotion: "no-preference",
       });
       try {
         await page.addInitScript(() => {
+          // Record the quality transition even if the canvas releases before a locator polls.
+          new globalThis.MutationObserver((records) => {
+            if (
+              records.some(({ target }) => target.dataset?.quality === "low")
+            ) {
+              globalThis.heroReachedLowQuality = true;
+            }
+          }).observe(globalThis.document, {
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["data-quality"],
+          });
           // Make the reported frame interval consistently exceed the 30 fps budget.
           const schedule = globalThis.requestAnimationFrame.bind(globalThis);
           globalThis.requestAnimationFrame = (callback) =>
             schedule((time) => callback(time * 6));
         });
         await page.goto(origin + "/en/");
-        await page.locator(live + '[data-quality="low"]').waitFor();
+        await page.waitForFunction(
+          () => globalThis.heroReachedLowQuality === true,
+        );
         await page.locator(poster).waitFor();
         assert.equal(await page.locator(".hero-artwork canvas").count(), 0);
       } finally {

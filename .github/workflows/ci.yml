@@ -24,3 +24,4 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: node --test tests/integration/database.test.mjs
+      - run: node --test tests/integration/phase-6.test.mjs

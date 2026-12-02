@@ -1189,37 +1189,11 @@ html[lang="sk"] .hero__slogan {
   letter-spacing: -0.065em;
 }
 
-.project-detail {
-  display: grid;
-  gap: clamp(1rem, 3vw, 2rem);
-  max-width: 54rem;
-}
-.project-detail__breadcrumb {
-  display: flex;
-  gap: 0.6rem;
-  align-items: baseline;
-}
-.project-detail__breadcrumb a,
-.project-card .image-card__body > a {
+.project-card .image-card__body > a,
+.project-card h3 a:hover {
   color: var(--link);
   text-decoration: underline;
   text-underline-offset: 0.2em;
-}
-.project-detail h1 {
-  margin-block: 0.45rem;
-  font: 800 clamp(2rem, 5vw, 4rem)/1.1 var(--font-display);
-  letter-spacing: -0.055em;
-}
-.project-detail p:not(.eyebrow) {
-  max-width: 68ch;
-  color: var(--muted);
-}
-.project-detail img {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
 }
 
 @media (max-width: 55.999rem) {

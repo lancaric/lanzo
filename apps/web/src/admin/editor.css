@@ -1,0 +1,291 @@
+.editor {
+  min-height: 100vh;
+  color: var(--ink);
+  background: var(--paper);
+}
+.editor a {
+  color: var(--link);
+}
+.editor .pill {
+  color: var(--action-ink);
+}
+.editor-top {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+}
+.editor-top .brand {
+  width: 6rem;
+}
+.editor h1,
+.editor h2,
+.editor h3 {
+  font-family: var(--font-display);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.editor h1 {
+  font-size: clamp(1.15rem, 3vw, 1.55rem);
+  margin: 0;
+}
+.editor h2 {
+  font-size: 1.3rem;
+  margin: 0.1rem 0 0.85rem;
+}
+.editor h3 {
+  font-size: 1.05rem;
+  margin: 0.35rem 0 0.8rem;
+}
+.editor-selects {
+  display: flex;
+  gap: 0.55rem;
+  margin-inline-start: auto;
+}
+.editor-main {
+  max-width: 83rem;
+  margin-inline: auto;
+  padding: 1.2rem var(--gutter) 4rem;
+}
+.editor-tabs,
+.editor-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.editor-tabs button:last-child {
+  margin-inline-start: auto;
+}
+.editor button,
+.editor input,
+.editor select,
+.editor textarea {
+  color: var(--ink);
+  background: var(--raised);
+  min-height: 2.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  padding: 0.45rem 0.7rem;
+  font: inherit;
+}
+.editor :is(input, select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+}
+.editor button {
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.editor button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.editor button[aria-current],
+.editor button.editor-primary {
+  color: white;
+  background: #165aea;
+  border-color: #165aea;
+}
+.editor :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+.editor-notice {
+  min-height: 1.65rem;
+  color: var(--link);
+}
+.editor-layout {
+  display: grid;
+  grid-template-columns: minmax(12.5rem, 1fr) minmax(0, 3fr);
+  gap: 1rem;
+  align-items: start;
+}
+.editor-panel {
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: clamp(0.9rem, 2vw, 1.35rem);
+  margin-bottom: 1rem;
+  min-width: 0;
+}
+.editor-sign-in {
+  max-width: 32rem;
+  margin-inline: auto;
+}
+.editor-items,
+.editor-history,
+.editor-assets {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+.editor-items li + li {
+  margin-top: 0.4rem;
+}
+.editor-items button {
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.editor-items small {
+  display: block;
+}
+.editor-work > button {
+  margin-bottom: 0.7rem;
+}
+.editor form {
+  display: grid;
+  gap: 0.8rem;
+}
+.editor form label,
+.editor-locale {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+.editor form button[type="submit"] {
+  justify-self: start;
+}
+.editor textarea {
+  resize: vertical;
+}
+.editor-fields,
+.editor-taxonomy {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+.editor fieldset {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+  min-width: 0;
+  margin: 0;
+}
+.editor .editor-interactive {
+  padding: 0;
+  border: 0;
+}
+.editor .editor-project-link label:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.5rem;
+}
+.editor .editor-project-link input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.editor-locale {
+  max-width: 10rem;
+}
+.editor-settings summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.editor-settings form {
+  margin-top: 0.8rem;
+}
+.editor-settings .editor-actions,
+.editor-panel > .editor-actions {
+  margin-top: 0.85rem;
+}
+.editor .editor-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 1rem;
+}
+.editor .editor-checks label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.editor .editor-checks input {
+  min-height: 0;
+}
+.editor-hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0;
+}
+.editor-placement {
+  padding-block: 0.65rem;
+  display: grid;
+  gap: 0.6rem;
+}
+.editor-placement img {
+  height: 5rem;
+  max-width: 9rem;
+  object-fit: contain;
+}
+.editor-history li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.65rem;
+  border-top: 1px solid var(--line);
+  padding: 0.7rem 0;
+}
+.editor-history time {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.editor-badge {
+  border-radius: 999px;
+  padding: 0.25rem 0.7rem;
+  background: var(--raised);
+  color: var(--link);
+}
+.editor-term {
+  border-top: 1px solid var(--line);
+  padding-block: 1rem;
+}
+.editor-assets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+}
+.editor-assets li {
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  padding: 0.65rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.editor-assets img {
+  width: 100%;
+  aspect-ratio: 1.55;
+  object-fit: cover;
+  border-radius: 0.4rem;
+}
+.editor-assets p {
+  margin: 0;
+}
+@media (max-width: 49rem) {
+  .editor-layout,
+  .editor-taxonomy {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 33rem) {
+  .editor-top {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .editor-top h1 {
+    order: 3;
+    width: 100%;
+  }
+  .editor-fields {
+    grid-template-columns: 1fr;
+  }
+  .editor-tabs button:last-child {
+    margin-inline-start: 0;
+  }
+}

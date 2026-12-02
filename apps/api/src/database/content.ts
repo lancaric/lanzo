@@ -47,6 +47,10 @@ type ProjectCopy = {
   body: string;
   seoTitle: string | null;
   seoDescription: string | null;
+  showLiveDemo?: boolean;
+  liveDemoUrl?: string | null;
+  showGitHub?: boolean;
+  githubUrl?: string | null;
   placements: {
     mediaAssetId: string;
     role: "cover" | "social" | "gallery";
@@ -106,6 +110,10 @@ export function saveProjectDraft(
         body: live.body,
         seoTitle: live.seoTitle,
         seoDescription: live.seoDescription,
+        showLiveDemo: live.showLiveDemo,
+        liveDemoUrl: live.liveDemoUrl,
+        showGitHub: live.showGitHub,
+        githubUrl: live.githubUrl,
         placements: live.placements.map(
           ({ mediaAssetId, role, sortOrder, altText, caption }) => ({
             mediaAssetId,

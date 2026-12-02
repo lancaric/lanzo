@@ -1,5 +1,6 @@
 import { Router } from "express";
 import type { Request } from "express";
+import { projectHttpsUrl, projectLinkMaxLength } from "@lanzo/shared";
 import { z } from "zod";
 import { ApiError, serializable } from "../database/client.ts";
 import type { Database } from "../database/client.ts";
@@ -23,6 +24,11 @@ const locale = z.enum(["sk", "en"]);
 const version = z.number().int().min(1).max(2147483646);
 const sortOrder = z.number().int().min(0).max(1_000_000);
 const positiveText = (max: number) => z.string().trim().min(1).max(max);
+const projectUrl = positiveText(projectLinkMaxLength)
+  .transform((value) => projectHttpsUrl(value))
+  .pipe(z.string())
+  .nullable()
+  .optional();
 const translationKey = z.object({ id: uuid, locale }).strict();
 const identity = z.object({ id: uuid }).strict();
 
@@ -47,9 +53,19 @@ const projectCopy = z
     body: z.string().max(35_000),
     seoTitle: positiveText(200).nullable(),
     seoDescription: positiveText(1000).nullable(),
+    showLiveDemo: z.boolean().optional(),
+    liveDemoUrl: projectUrl,
+    showGitHub: z.boolean().optional(),
+    githubUrl: projectUrl,
     placements: z.array(placement).max(32),
   })
-  .strict();
+  .strict()
+  .refine((copy) => copy.showLiveDemo !== true || Boolean(copy.liveDemoUrl), {
+    path: ["liveDemoUrl"],
+  })
+  .refine((copy) => copy.showGitHub !== true || Boolean(copy.githubUrl), {
+    path: ["githubUrl"],
+  });
 const testimonialCopy = z
   .object({
     quoteText: z.string().max(5000),
@@ -114,6 +130,58 @@ export function contentRoutes(
   actorFor: (req: Request) => string,
 ) {
   const router = Router();
+
+  router.get("/projects", async (_req, res) => {
+    res.json(
+      await database.project.findMany({
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          categoryId: true,
+          sortOrder: true,
+          version: true,
+          archivedAt: true,
+          translations: {
+            select: {
+              locale: true,
+              publishedRevisionId: true,
+              version: true,
+              revisions: {
+                where: { sealedAt: null },
+                select: { title: true },
+              },
+              publishedRevision: { select: { title: true } },
+            },
+          },
+        },
+      }),
+    );
+  });
+  router.get("/testimonials", async (_req, res) => {
+    res.json(
+      await database.testimonial.findMany({
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          sortOrder: true,
+          version: true,
+          withdrawnAt: true,
+          translations: {
+            select: {
+              locale: true,
+              publishedRevisionId: true,
+              version: true,
+              revisions: {
+                where: { sealedAt: null },
+                select: { authorName: true },
+              },
+              publishedRevision: { select: { authorName: true } },
+            },
+          },
+        },
+      }),
+    );
+  });
 
   router.get("/projects/:id", async (req, res) => {
     const { id } = identity.parse(req.params);

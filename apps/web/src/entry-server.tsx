@@ -10,8 +10,10 @@ export const renderPublicPage: RenderPublicPage = (
   pathname,
   template,
   siteMode,
+  catalog,
+  override,
 ) => {
-  const page = resolvePublicPage(pathname, siteMode);
+  const page = override ?? resolvePublicPage(pathname, siteMode, catalog);
   if ("redirect" in page) return page;
 
   return {
@@ -19,10 +21,14 @@ export const renderPublicPage: RenderPublicPage = (
     html: template
       .replace("__LANZO_LOCALE__", page.locale)
       .replace("<!--lanzo-head-->", () =>
-        renderToStaticMarkup(<PublicHead page={page} />),
+        page.kind === "admin"
+          ? '<title>LANZO. · Editorial</title><meta name="robots" content="noindex">'
+          : renderToStaticMarkup(<PublicHead page={page} />),
       )
       .replace("<!--lanzo-app-->", () =>
-        renderToString(<PublicApp {...page} />),
+        page.kind === "admin"
+          ? '<div id="lanzo-editor"></div>'
+          : renderToString(<PublicApp {...page} />),
       )
       .replace("<!--lanzo-page-->", () => asScriptJson(page)),
   };
