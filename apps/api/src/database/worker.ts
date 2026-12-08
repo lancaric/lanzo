@@ -1,6 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client.ts";
-import { ApiError, translateDatabaseError } from "./client.ts";
+import { ApiError, databaseCode, translateDatabaseError } from "./client.ts";
 import type { Database } from "./client.ts";
 import { withWorkerStatementTimeout } from "./worker-statement-timeout.ts";
 
@@ -16,7 +16,7 @@ export type WorkerDatabase = {
   run<T>(work: (db: Database, signal: AbortSignal) => Promise<T>): Promise<T>;
 };
 
-export async function checkStagingDatabase(db: Database) {
+export async function checkStagingDatabase(db: Pick<Database, "$queryRaw">) {
   const [result] = await db.$queryRaw<{ ready: boolean }[]>`
     SELECT current_database() = 'lanzo_staging'
        AND current_user = 'lanzo_staging_app'
@@ -24,6 +24,36 @@ export async function checkStagingDatabase(db: Database) {
        AND current_setting('statement_timeout') IN ('5s', '5000ms') AS ready
   `;
   if (!result?.ready) throw new ApiError(503, "database_unavailable");
+}
+
+export async function probeApexDatabase(
+  db: Database,
+  marker: string,
+  testTimeout: boolean,
+) {
+  try {
+    await db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+        await checkStagingDatabase(tx);
+        await tx.$queryRaw`SELECT set_config('lanzo.apex_probe', ${marker}, true)`;
+        const [result] = await tx.$queryRaw<{ ready: boolean }[]>`
+        SELECT current_setting('transaction_read_only') = 'on'
+           AND current_setting('transaction_isolation') = 'repeatable read'
+           AND current_setting('lanzo.apex_probe', true) = ${marker} AS ready
+      `;
+        if (!result?.ready) throw new ApiError(503, "database_unavailable");
+        if (testTimeout) await tx.$queryRaw`SELECT true FROM pg_sleep(5.3)`;
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  } catch (error) {
+    if (testTimeout && databaseCode(error) === "57014") {
+      throw new ApiError(503, "statement_timeout");
+    }
+    throw error;
+  }
+  if (testTimeout) throw new ApiError(503, "database_unavailable");
 }
 
 export function createWorkerDatabase(

@@ -4,13 +4,11 @@ import { dirname, resolve } from "node:path";
 import { Miniflare } from "miniflare";
 import { compilerFile } from "../../../scripts/worker-artifacts.mjs";
 
-export async function workerArtifact(preview = false) {
-  const config = JSON.parse(
-    await readFile(
-      preview ? "wrangler.staging.json" : "wrangler.public.json",
-      "utf8",
-    ),
-  );
+export async function workerArtifact(
+  preview = false,
+  configPath = preview ? "wrangler.staging.json" : "wrangler.public.json",
+) {
+  const config = JSON.parse(await readFile(configPath, "utf8"));
   const script = await readFile(config.main, "utf8");
   assert.deepEqual(config.rules, [
     { type: "CompiledWasm", globs: ["**/*.wasm"] },

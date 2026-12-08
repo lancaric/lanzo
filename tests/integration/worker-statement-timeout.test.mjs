@@ -321,5 +321,70 @@ test(
         }
       },
     );
+
+    await t.test(
+      "the real apex artifact probes read-only transactions, timeouts and connection failures",
+      async () => {
+        const apex = await workerArtifact(
+          false,
+          "wrangler.apex-transition.json",
+        );
+        const token = "a".repeat(64);
+        const headers = { authorization: `Bearer ${token}` };
+        const wrongDatabase = new URL(url);
+        wrongDatabase.pathname = "/postgres";
+        const offline = new URL(url);
+        offline.port = "1";
+        for (const [connectionString, expected] of [
+          [url, 200],
+          [wrongDatabase.href, 503],
+          [offline.href, 503],
+        ]) {
+          const apexWorker = new Miniflare({
+            ...workerModules(apex),
+            host: "127.0.0.1",
+            compatibilityDate: apex.config.compatibility_date,
+            compatibilityFlags: apex.config.compatibility_flags,
+            bindings: { ...apex.config.vars, LANZO_APEX_DB_PROBE_TOKEN: token },
+            hyperdrives: { HYPERDRIVE: connectionString },
+          });
+          try {
+            const endpoint =
+              apex.config.vars.LANZO_WORKER_ORIGIN + "/api/health/database";
+            const denied = await apexWorker.dispatchFetch(endpoint, {
+              headers: { authorization: `Bearer ${"b".repeat(64)}` },
+            });
+            assert.equal(denied.status, 404);
+            await denied.text();
+            const response = await apexWorker.dispatchFetch(endpoint, {
+              headers,
+            });
+            assert.equal(response.status, expected);
+            assert.match(response.headers.get("cache-control"), /no-store/);
+            assert.equal(response.headers.get("x-robots-tag"), "noindex");
+            if (expected !== 200) {
+              assert.equal(await response.text(), "database_unavailable");
+              continue;
+            }
+            assert.deepEqual(await response.json(), { status: "ready" });
+            const start = performance.now();
+            const timeout = await apexWorker.dispatchFetch(
+              endpoint + "/timeout",
+              { headers },
+            );
+            assert.equal(timeout.status, 503);
+            assert.equal(await timeout.text(), "statement_timeout");
+            assert.ok(performance.now() - start >= 4900);
+            const recovered = await apexWorker.dispatchFetch(endpoint, {
+              headers,
+            });
+            assert.equal(recovered.status, 200);
+            assert.deepEqual(await recovered.json(), { status: "ready" });
+          } finally {
+            await apexWorker.dispose();
+          }
+        }
+      },
+    );
   },
 );

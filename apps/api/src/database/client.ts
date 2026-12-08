@@ -16,7 +16,7 @@ export function createDatabase(connectionString: string) {
 export type Database = PrismaClient;
 export type DatabaseTransaction = Prisma.TransactionClient;
 
-function databaseCode(error: unknown) {
+export function databaseCode(error: unknown) {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return;
   const adapterError = error.meta?.driverAdapterError;
   const cause = adapterError instanceof Error ? adapterError.cause : undefined;

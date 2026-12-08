@@ -1,0 +1,26 @@
+{
+  "name": "lanzo-apex-transition",
+  "account_id": "b9699188809b79cbb029e021e31aa0cd",
+  "main": "./dist/worker/production/worker.mjs",
+  "no_bundle": true,
+  "workers_dev": false,
+  "preview_urls": false,
+  "compatibility_date": "2026-07-30",
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
+  "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"] }],
+  "vars": {
+    "LANZO_SITE_MODE": "public",
+    "LANZO_WORKER_ORIGIN": "https://lanzo.sk",
+    "LANZO_APEX_STAGE_DB_PROBE": "1"
+  },
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "845b4decf670426d9861d69aa9645022" }
+  ],
+  "assets": {
+    "directory": "./dist/worker/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+}

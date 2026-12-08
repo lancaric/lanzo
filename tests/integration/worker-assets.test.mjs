@@ -23,6 +23,46 @@ const assets = JSON.parse(
 const asset = (pattern) =>
   Object.keys(assets).find((path) => pattern.test(path));
 
+test("apex keeps public SSR and assets available with the database unavailable", async (t) => {
+  const apex = await workerArtifact(false, "wrangler.apex-transition.json");
+  const token = "a".repeat(64);
+  const { worker } = runtime(t, apex, { LANZO_APEX_DB_PROBE_TOKEN: token });
+  for (const [locale, text] of [
+    ["sk", "Od nápadu k realizácii."],
+    ["en", "Ideas into reality."],
+  ]) {
+    const response = await worker.dispatchFetch(`${origin}/${locale}/`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-language"), locale);
+    const html = await response.text();
+    assert.ok(html.includes(text));
+    fixtureFree(html, locale);
+  }
+  const media = await worker.dispatchFetch(origin + "/media/hero.webp");
+  assert.equal(media.status, 200);
+  assert.match(media.headers.get("content-type"), /image\/webp/);
+  await media.arrayBuffer();
+  for (const path of [
+    "/api/health/database",
+    "/api/health/database/timeout",
+    "/api/admin/session",
+    "/admin/",
+  ]) {
+    const response = await worker.dispatchFetch(origin + path);
+    assert.equal(response.status, 404);
+    await response.arrayBuffer();
+  }
+  const unavailable = await worker.dispatchFetch(
+    origin + "/api/health/database",
+    {
+      headers: { authorization: `Bearer ${token}` },
+    },
+  );
+  assert.equal(unavailable.status, 503);
+  assert.equal(await unavailable.text(), "database_unavailable");
+  assert.match(unavailable.headers.get("cache-control"), /no-store/);
+});
+
 async function browserOrigin(t, artifact, bindings = {}) {
   const { worker, options } = runtime(t, artifact, bindings, true);
   const local = await worker.ready;
