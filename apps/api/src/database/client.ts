@@ -1,5 +1,8 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "../generated/prisma/client.ts";
+import { ApiError } from "../api-error.ts";
+
+export { ApiError };
 
 export function createDatabase(connectionString: string) {
   const adapter = new PrismaPg({
@@ -12,17 +15,6 @@ export function createDatabase(connectionString: string) {
 
 export type Database = PrismaClient;
 export type DatabaseTransaction = Prisma.TransactionClient;
-
-export class ApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-
-  constructor(status: number, code: string) {
-    super(code);
-    this.status = status;
-    this.code = code;
-  }
-}
 
 function databaseCode(error: unknown) {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return;
@@ -68,8 +60,19 @@ const conflicts = new Set([
 ]);
 const invalid = new Set(["LZ422", "23503", "23514", "P2003", "P2004"]);
 const unavailable = new Set([
+  // Prisma preserves the Worker adapter's setup failure code.
+  "database_unavailable",
+  "08001",
+  "08003",
+  "08004",
+  "08006",
+  "28000",
+  "28P01",
+  "53300",
+  "P1000",
   "P1001",
   "P1002",
+  "P1010",
   "P1017",
   "P2024",
   "P2028",

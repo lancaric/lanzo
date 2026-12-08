@@ -5,15 +5,12 @@ import type {
   PublicCatalog,
   PublicProjectGroup,
   PublicPage,
-  RenderSitemap,
-  SiteMode,
 } from "@lanzo/shared";
-import { publishedProjects } from "./content/projects.server";
 
 export function resolvePublicPage(
   pathname: string,
-  siteMode: SiteMode,
   catalog?: PublicCatalog,
+  fallback: readonly PublicProjectGroup[] = [],
 ): PublicPage | { redirect: string; status?: 307 | 308 } {
   const locale: Locale =
     pathname === "/en" || pathname.startsWith(localePaths.en) ? "en" : "sk";
@@ -21,8 +18,7 @@ export function resolvePublicPage(
     return { redirect: localePaths[locale] };
   }
 
-  const projects: PublicProjectGroup[] =
-    catalog?.projects ?? publishedProjects(siteMode);
+  const projects = catalog?.projects ?? fallback;
   const localPages = projects.flatMap((project) =>
     project.pages.filter((page) => page.locale === locale),
   );
@@ -84,10 +80,13 @@ export function resolvePublicPage(
   return { locale, kind: "not-found", status: 404 };
 }
 
-export const renderSitemap: RenderSitemap = (siteMode, catalog) => {
+export function renderPublicSitemap(
+  catalog?: PublicCatalog,
+  fallback: readonly PublicProjectGroup[] = [],
+) {
   const paths = [
     ...Object.values(localePaths),
-    ...(catalog?.projects ?? publishedProjects(siteMode)).flatMap(({ pages }) =>
+    ...(catalog?.projects ?? fallback).flatMap(({ pages }) =>
       pages.map(({ path }) => path),
     ),
   ];
@@ -104,4 +103,4 @@ export const renderSitemap: RenderSitemap = (siteMode, catalog) => {
     ...entries,
     "</urlset>",
   ].join("\n");
-};
+}

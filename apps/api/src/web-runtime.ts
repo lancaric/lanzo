@@ -6,10 +6,10 @@ import type {
   RenderPublicPage,
   RenderSitemap,
   SiteMode,
-  WebPageOverride,
 } from "@lanzo/shared";
 import express from "express";
 import type { Express } from "express";
+import type { WebRuntime } from "./app.ts";
 
 const webRoot = new URL("../../web/", import.meta.url);
 
@@ -17,25 +17,25 @@ type ServerEntry = {
   renderPublicPage: RenderPublicPage;
   renderSitemap: RenderSitemap;
 };
-type Render = (
-  pathname: string,
-  override?: WebPageOverride,
-) => ReturnType<RenderPublicPage> | Promise<ReturnType<RenderPublicPage>>;
-
 export async function configureWeb(
   app: Express,
   server: Server,
   production: boolean,
   siteMode: SiteMode,
   catalog?: (pathname?: string) => Promise<PublicCatalog>,
-): Promise<{ render: Render; sitemap: () => string | Promise<string> }> {
+): Promise<WebRuntime> {
   if (production) {
     const template = await readFile(
       new URL("dist/client/index.html", webRoot),
       "utf8",
     );
     const entry: ServerEntry = await import(
-      new URL("dist/server/entry-server.js", webRoot).href
+      new URL(
+        siteMode === "public"
+          ? "dist/server/entry-server.js"
+          : "dist/preview/entry-preview.js",
+        webRoot,
+      ).href
     );
     app.use(
       "/assets",
@@ -75,7 +75,7 @@ export async function configureWeb(
   app.use(vite.middlewares);
 
   const loadEntry = () =>
-    vite.ssrLoadModule("/src/entry-server.tsx") as Promise<ServerEntry>;
+    vite.ssrLoadModule("/src/entry-preview.ts") as Promise<ServerEntry>;
   return {
     async render(pathname, override) {
       const source = await readFile(new URL("index.html", webRoot), "utf8");

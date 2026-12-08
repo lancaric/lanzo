@@ -25,3 +25,6 @@ jobs:
       - run: pnpm test
       - run: node --test tests/integration/database.test.mjs
       - run: node --test tests/integration/phase-6.test.mjs
+      - run: node --test tests/integration/public-forms.test.mjs
+      - run: pnpm test:worker
+      - run: pnpm test:worker:database

@@ -14,6 +14,16 @@ const publicRobots = [
 const localHosts = new Set(["127.0.0.1", "[::1]", "localhost"]);
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
+export const stagingChallenge = 'Basic realm="LANZO staging", charset="UTF-8"';
+
+export function stagingAccess(password: string) {
+  const expected = digest(Buffer.from(`lanzo:${password}`).toString("base64"));
+  return (authorization: string | null | undefined) => {
+    const supplied = authorization?.match(/^Basic +([^ ]+)$/i)?.[1];
+    return Boolean(supplied && timingSafeEqual(expected, digest(supplied)));
+  };
+}
+
 export function configureSiteAccess(
   app: Express,
   mode: SiteMode,
@@ -42,21 +52,14 @@ export function configureSiteAccess(
     });
   } else if (mode === "staging") {
     if (!stagingPassword) throw new Error("Staging password is required");
-    const expected = digest(
-      Buffer.from(`lanzo:${stagingPassword}`).toString("base64"),
-    );
+    const authorized = stagingAccess(stagingPassword);
 
     app.use((req, res, next) => {
-      const supplied = req
-        .get("authorization")
-        ?.match(/^Basic +([^ ]+)$/i)?.[1];
-      if (supplied && timingSafeEqual(expected, digest(supplied))) {
+      if (authorized(req.get("authorization"))) {
         next();
         return;
       }
-      res
-        .set("WWW-Authenticate", 'Basic realm="LANZO staging", charset="UTF-8"')
-        .sendStatus(401);
+      res.set("WWW-Authenticate", stagingChallenge).sendStatus(401);
     });
   }
 }
