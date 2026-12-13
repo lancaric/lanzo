@@ -289,3 +289,22 @@
     margin-inline-start: 0;
   }
 }
+.editor-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+}
+.editor-stats div {
+  padding: 1rem;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+.editor-stats dt {
+  color: var(--muted);
+}
+.editor-stats dd {
+  margin: 0.25rem 0 0;
+  font-size: 2rem;
+  font-variant-numeric: tabular-nums;
+}

@@ -28,3 +28,5 @@ jobs:
       - run: node --test tests/integration/public-forms.test.mjs
       - run: pnpm test:worker
       - run: pnpm test:worker:database
+      - run: pnpm test:worker:cms
+      - run: pnpm cms:local --check

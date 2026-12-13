@@ -1,10 +1,9 @@
-import { randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import type { SiteMode } from "@lanzo/shared";
-import { actorTransaction, audit } from "./content.ts";
+import { createMedia, type ImageStore } from "./media-store.ts";
 import { ApiError } from "./client.ts";
 import type { Database } from "./client.ts";
 
@@ -50,14 +49,11 @@ function formatOf(data: Buffer) {
 }
 
 let activeUploads = 0;
-export async function uploadImage(
-  database: Database,
-  path: string,
-  actor: string,
-  input: Buffer,
-  contentType: string,
-) {
-  const format = Buffer.isBuffer(input) && formatOf(input);
+export async function normalizeImage(input: Buffer, contentType: string) {
+  if (!Buffer.isBuffer(input)) throw new ApiError(415, "invalid_image_type");
+  if (input.length > 8 * 1024 * 1024)
+    throw new ApiError(413, "payload_too_large");
+  const format = formatOf(input);
   if (!format || contentType !== types[format])
     throw new ApiError(415, "invalid_image_type");
   if (activeUploads >= 2) throw new ApiError(429, "upload_busy");
@@ -78,101 +74,45 @@ export async function uploadImage(
         throw new ApiError(422, "invalid_image");
       }
     })();
-    const id = randomUUID();
-    const storageKey = id + ".webp";
-    const destination = join(path, storageKey);
-    await writeFile(destination, data, { flag: "wx", mode: 0o600 });
-    try {
-      return await actorTransaction(database, actor, async (tx) => {
-        const record = await tx.mediaAsset.create({
-          data: {
-            id,
-            storageKey,
-            state: "ready",
-            mimeType: "image/webp",
-            byteSize: BigInt(info.size),
-            width: info.width,
-            height: info.height,
-            createdByAdminId: actor,
-          },
-          select: {
-            id: true,
-            width: true,
-            height: true,
-            state: true,
-            version: true,
-          },
-        });
-        await audit(tx, actor, "create", "media_asset", id);
-        return record;
-      });
-    } catch (error) {
-      await unlink(destination).catch(() =>
-        console.error("Upload cleanup failed"),
-      );
-      throw error;
-    }
+    const thumbnail = await sharp(data)
+      .resize(400, 300, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 76 })
+      .toBuffer();
+    return { image: data, thumbnail, width: info.width, height: info.height };
   } finally {
     activeUploads--;
   }
 }
 
-export async function readImage(
-  database: Database,
+export function fileStore(path: string): ImageStore {
+  return {
+    put: (key, bytes) =>
+      writeFile(join(path, key), bytes, { flag: "wx", mode: 0o600 }),
+    async get(key) {
+      try {
+        return await readFile(join(path, key));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+      }
+    },
+    async remove(key) {
+      try {
+        await unlink(join(path, key));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    },
+  };
+}
+export function localMedia(directory: string) {
+  return createMedia(fileStore(directory), normalizeImage);
+}
+export function readImage(
+  db: Database,
   path: string,
   id: string,
   preview: boolean,
 ) {
-  const asset = await database.mediaAsset.findFirst({
-    where: {
-      id,
-      state: "ready",
-      ...(preview
-        ? {}
-        : {
-            OR: [
-              {
-                placements: {
-                  some: {
-                    projectRevision: {
-                      sealedAt: { not: null },
-                      currentFor: { some: { project: { archivedAt: null } } },
-                    },
-                  },
-                },
-              },
-              {
-                portraits: {
-                  some: {
-                    sealedAt: { not: null },
-                    approvalRevokedAt: null,
-                    currentFor: {
-                      some: { testimonial: { withdrawnAt: null } },
-                    },
-                  },
-                },
-              },
-            ],
-          }),
-    },
-    select: { storageKey: true, mimeType: true },
-  });
-  if (
-    !asset ||
-    asset.storageKey !== id + ".webp" ||
-    asset.mimeType !== "image/webp"
-  )
-    throw new ApiError(404, "not_found");
-  try {
-    return await readFile(join(path, asset.storageKey));
-  } catch (error) {
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code === "ENOENT"
-    )
-      throw new ApiError(404, "not_found");
-    throw error;
-  }
+  return localMedia(path).read(db, id, preview);
 }

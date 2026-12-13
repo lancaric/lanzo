@@ -21,6 +21,8 @@
     "test:database": "pnpm build && node --test tests/integration/database.test.mjs",
     "test": "pnpm build && node --test tests/integration/foundation.test.mjs",
     "test:worker": "node --test --test-timeout=60000 tests/integration/worker-runtime.test.mjs tests/integration/worker-assets.test.mjs",
+    "cms:local": "node scripts/local-cms.mjs",
+    "test:worker:cms": "node --test tests/integration/worker-cms.test.mjs",
     "test:worker:database": "node --test tests/integration/worker-database.test.mjs tests/integration/worker-statement-timeout.test.mjs"
   },
   "devDependencies": {

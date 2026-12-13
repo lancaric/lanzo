@@ -25,6 +25,12 @@ test("Worker bundle uses the real SSR entry and pinned adapter without native se
     await readFile("dist/worker/production/inputs.json", "utf8"),
   );
   const inputs = paths.map((path) => path.replaceAll("\\", "/"));
+  for (const path of inputs) {
+    assert.doesNotMatch(
+      path,
+      /(?:^tests\/|(?:local-cms-worker|media-store|worker-media)\.ts$|(?:local-oidc|local-image-processor)\.mjs$|\/node_modules\/(?:openid-client|oauth4webapi)\/)/,
+    );
+  }
   assert.ok(inputs.includes("apps/web/dist/server/entry-server.js"));
   assert.ok(inputs.includes("apps/web/dist/client/index.html"));
   assert.ok(inputs.some((path) => path.includes("react-dom/server.edge.js")));
@@ -59,6 +65,29 @@ test("workerd routes HTTP to the shared Express middleware", async (t) => {
   const admin = await worker.dispatchFetch(publicOrigin + "/api/admin/session");
   assert.equal(admin.status, 404);
   assert.equal(admin.headers.get("x-robots-tag"), "noindex");
+  for (const path of [
+    "/api/admin/auth/start",
+    "/api/admin/auth/callback",
+    "/api/admin/dashboard",
+    "/api/admin/media",
+    "/api/admin/taxonomy",
+    "/admin/",
+    "/admin/preview/unknown",
+    "/project-media/00000000-0000-4000-8000-000000000001",
+  ]) {
+    const response = await worker.dispatchFetch(publicOrigin + path, {
+      redirect: "manual",
+    });
+    assert.equal(response.status, 404);
+    assert.doesNotMatch(
+      await response.text(),
+      /id="lanzo-editor"|__Host-lanzo-admin/,
+    );
+  }
+  assert.doesNotMatch(
+    proof.script,
+    /issuer\.lanzo\.test|integration-only|MOCK_OIDC|oidc_sign_in_failed|processor\.local|IMAGE_PROCESSOR|MEDIA_BUCKET/,
+  );
   for (const route of ["/api/contact", "/api/newsletter/subscribe"]) {
     const disabled = await worker.dispatchFetch(publicOrigin + route, {
       method: "POST",

@@ -1,9 +1,10 @@
+import { databaseHandler, type RunDatabase } from "./database-handler.ts";
 import { Router } from "express";
 import type { Request } from "express";
 import { projectHttpsUrl, projectLinkMaxLength } from "@lanzo/shared";
 import { z } from "zod";
 import { ApiError, serializable } from "../database/client.ts";
-import type { Database } from "../database/client.ts";
+
 import {
   actorTransaction,
   applyProjectRevision,
@@ -126,316 +127,450 @@ const listOrder = z
   .strict();
 
 export function contentRoutes(
-  database: Database,
+  run: RunDatabase,
   actorFor: (req: Request) => string,
 ) {
   const router = Router();
+  const withDb = databaseHandler(run);
 
-  router.get("/projects", async (_req, res) => {
-    res.json(
-      await database.project.findMany({
-        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-        select: {
-          id: true,
-          categoryId: true,
-          sortOrder: true,
-          version: true,
-          archivedAt: true,
-          translations: {
-            select: {
-              locale: true,
-              publishedRevisionId: true,
-              version: true,
-              revisions: {
-                where: { sealedAt: null },
-                select: { title: true },
+  router.get(
+    "/dashboard",
+    withDb(async (db, _req, res) => {
+      const [projects, published, drafts, testimonials, activity] =
+        await db.$transaction(
+          [
+            db.project.count({ where: { archivedAt: null } }),
+            db.project.count({
+              where: {
+                archivedAt: null,
+                translations: { some: { publishedRevisionId: { not: null } } },
               },
-              publishedRevision: { select: { title: true } },
-            },
-          },
-        },
-      }),
-    );
-  });
-  router.get("/testimonials", async (_req, res) => {
-    res.json(
-      await database.testimonial.findMany({
-        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-        select: {
-          id: true,
-          sortOrder: true,
-          version: true,
-          withdrawnAt: true,
-          translations: {
-            select: {
-              locale: true,
-              publishedRevisionId: true,
-              version: true,
-              revisions: {
-                where: { sealedAt: null },
-                select: { authorName: true },
+            }),
+            db.project.count({
+              where: {
+                archivedAt: null,
+                OR: [
+                  { translations: { none: {} } },
+                  {
+                    translations: {
+                      some: { revisions: { some: { sealedAt: null } } },
+                    },
+                  },
+                ],
               },
-              publishedRevision: { select: { authorName: true } },
+            }),
+            db.testimonial.count({ where: { withdrawnAt: null } }),
+            db.adminAuditLog.findMany({
+              where: {
+                targetEntity: { notIn: ["admin_user", "admin_session"] },
+              },
+              orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+              take: 12,
+              select: {
+                id: true,
+                action: true,
+                targetEntity: true,
+                targetId: true,
+                locale: true,
+                occurredAt: true,
+              },
+            }),
+          ],
+          { isolationLevel: "RepeatableRead" },
+        );
+      res.json({ projects, published, drafts, testimonials, activity });
+    }),
+  );
+  router.delete(
+    "/taxonomy/:kind/:id",
+    withDb(async (db, req, res) => {
+      const id = uuid.parse(req.params.id);
+      const kind = z.enum(["category", "tag"]).parse(req.params.kind);
+      const expected = z.object({ version }).strict().parse(req.body);
+      await actorTransaction(db, actorFor(req), async (tx) => {
+        const where = { id, version: expected.version, projects: { none: {} } };
+        const deleted =
+          kind === "category"
+            ? await tx.category.deleteMany({ where })
+            : await tx.tag.deleteMany({ where });
+        if (!deleted.count) throw new ApiError(409, "term_in_use_or_changed");
+        await audit(tx, actorFor(req), "purge", kind, id);
+      });
+      res.sendStatus(204);
+    }),
+  );
+  router.get(
+    "/projects",
+    withDb(async (database, _req, res) => {
+      res.json(
+        await database.project.findMany({
+          orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            categoryId: true,
+            sortOrder: true,
+            version: true,
+            archivedAt: true,
+            translations: {
+              select: {
+                locale: true,
+                publishedRevisionId: true,
+                version: true,
+                revisions: {
+                  where: { sealedAt: null },
+                  select: { title: true },
+                },
+                publishedRevision: { select: { title: true } },
+              },
+            },
+          },
+        }),
+      );
+    }),
+  );
+  router.get(
+    "/testimonials",
+    withDb(async (database, _req, res) => {
+      res.json(
+        await database.testimonial.findMany({
+          orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            sortOrder: true,
+            version: true,
+            withdrawnAt: true,
+            translations: {
+              select: {
+                locale: true,
+                publishedRevisionId: true,
+                version: true,
+                revisions: {
+                  where: { sealedAt: null },
+                  select: { authorName: true },
+                },
+                publishedRevision: { select: { authorName: true } },
+              },
+            },
+          },
+        }),
+      );
+    }),
+  );
+
+  router.get(
+    "/projects/:id",
+    withDb(async (database, req, res) => {
+      const { id } = identity.parse(req.params);
+      const project = await database.project.findUnique({
+        where: { id },
+        include: {
+          category: { include: { translations: true } },
+          tags: { include: { tag: { include: { translations: true } } } },
+          translations: {
+            include: {
+              revisions: {
+                include: { placements: true },
+                orderBy: { createdAt: "desc" },
+              },
             },
           },
         },
-      }),
-    );
-  });
+      });
+      if (!project) throw new ApiError(404, "not_found");
+      res.json(project);
+    }),
+  );
 
-  router.get("/projects/:id", async (req, res) => {
-    const { id } = identity.parse(req.params);
-    const project = await database.project.findUnique({
-      where: { id },
-      include: {
-        category: { include: { translations: true } },
-        tags: { include: { tag: { include: { translations: true } } } },
-        translations: {
-          include: {
-            revisions: {
-              include: { placements: true },
-              orderBy: { createdAt: "desc" },
-            },
+  router.get(
+    "/testimonials/:id",
+    withDb(async (database, req, res) => {
+      const { id } = identity.parse(req.params);
+      const result = await database.testimonial.findUnique({
+        where: { id },
+        include: {
+          translations: {
+            include: { revisions: { orderBy: { createdAt: "desc" } } },
           },
         },
-      },
-    });
-    if (!project) throw new ApiError(404, "not_found");
-    res.json(project);
-  });
-
-  router.get("/testimonials/:id", async (req, res) => {
-    const { id } = identity.parse(req.params);
-    const result = await database.testimonial.findUnique({
-      where: { id },
-      include: {
-        translations: {
-          include: { revisions: { orderBy: { createdAt: "desc" } } },
-        },
-      },
-    });
-    if (!result) throw new ApiError(404, "not_found");
-    res.json(result);
-  });
+      });
+      if (!result) throw new ApiError(404, "not_found");
+      res.json(result);
+    }),
+  );
 
   const rootInput = z.object({ sortOrder: sortOrder.default(0) }).strict();
-  router.post("/projects", async (req, res) => {
-    const actor = actorFor(req);
-    const data = rootInput.parse(req.body);
-    const project = await actorTransaction(database, actor, async (tx) => {
-      const result = await tx.project.create({ data });
-      await audit(tx, actor, "create", "project", result.id);
-      return result;
-    });
-    res.status(201).json(project);
-  });
-  router.post("/testimonials", async (req, res) => {
-    const actor = actorFor(req);
-    const data = rootInput.parse(req.body);
-    const testimonial = await actorTransaction(database, actor, async (tx) => {
-      const result = await tx.testimonial.create({ data });
-      await audit(tx, actor, "create", "testimonial", result.id);
-      return result;
-    });
-    res.status(201).json(testimonial);
-  });
-  router.put("/projects/:id/settings", async (req, res) => {
-    const { id } = identity.parse(req.params);
-    const input = z
-      .object({
-        version,
-        categoryId: uuid.nullable(),
-        tagIds: z
-          .array(uuid)
-          .max(50)
-          .refine((ids) => new Set(ids).size === ids.length, "Duplicate tag"),
-        sourceOrder: orderView.optional(),
-        targetOrder: orderView.optional(),
-      })
-      .strict()
-      .parse(req.body);
-    res.json(await updateProjectSettings(database, actorFor(req), id, input));
-  });
-  router.post("/projects/:id/:locale/draft", async (req, res) => {
-    const key = translationKey.parse(req.params);
-    const { copy, ...expected } = draft
-      .extend({ copy: projectCopy.optional() })
-      .parse(req.body);
-    res.json(
-      await saveProjectDraft(
+  router.post(
+    "/projects",
+    withDb(async (database, req, res) => {
+      const actor = actorFor(req);
+      const data = rootInput.parse(req.body);
+      const project = await actorTransaction(database, actor, async (tx) => {
+        const result = await tx.project.create({ data });
+        await audit(tx, actor, "create", "project", result.id);
+        return result;
+      });
+      res.status(201).json(project);
+    }),
+  );
+  router.post(
+    "/testimonials",
+    withDb(async (database, req, res) => {
+      const actor = actorFor(req);
+      const data = rootInput.parse(req.body);
+      const testimonial = await actorTransaction(
         database,
-        actorFor(req),
-        { ...key, ...expected },
-        copy,
-      ),
-    );
-  });
-  router.post("/testimonials/:id/:locale/draft", async (req, res) => {
-    const key = translationKey.parse(req.params);
-    const { copy, ...expected } = draft
-      .extend({ copy: testimonialCopy.optional() })
-      .parse(req.body);
-    res.json(
-      await saveTestimonialDraft(
-        database,
-        actorFor(req),
-        { ...key, ...expected },
-        copy,
-      ),
-    );
-  });
-  router.post("/projects/:id/:locale/publication", async (req, res) => {
-    const key = translationKey.parse(req.params);
-    const input = publication
-      .extend({ taxonomy: taxonomyVersions })
-      .parse(req.body);
-    res.json(
-      await applyProjectRevision(database, actorFor(req), { ...key, ...input }),
-    );
-  });
-  router.post("/testimonials/:id/:locale/publication", async (req, res) => {
-    const input = {
-      ...translationKey.parse(req.params),
-      ...publication.parse(req.body),
-    };
-    res.json(await applyTestimonialRevision(database, actorFor(req), input));
-  });
+        actor,
+        async (tx) => {
+          const result = await tx.testimonial.create({ data });
+          await audit(tx, actor, "create", "testimonial", result.id);
+          return result;
+        },
+      );
+      res.status(201).json(testimonial);
+    }),
+  );
+  router.put(
+    "/projects/:id/settings",
+    withDb(async (database, req, res) => {
+      const { id } = identity.parse(req.params);
+      const input = z
+        .object({
+          version,
+          categoryId: uuid.nullable(),
+          tagIds: z
+            .array(uuid)
+            .max(50)
+            .refine((ids) => new Set(ids).size === ids.length, "Duplicate tag"),
+          sourceOrder: orderView.optional(),
+          targetOrder: orderView.optional(),
+        })
+        .strict()
+        .parse(req.body);
+      res.json(await updateProjectSettings(database, actorFor(req), id, input));
+    }),
+  );
+  router.post(
+    "/projects/:id/:locale/draft",
+    withDb(async (database, req, res) => {
+      const key = translationKey.parse(req.params);
+      const { copy, ...expected } = draft
+        .extend({ copy: projectCopy.optional() })
+        .parse(req.body);
+      res.json(
+        await saveProjectDraft(
+          database,
+          actorFor(req),
+          { ...key, ...expected },
+          copy,
+        ),
+      );
+    }),
+  );
+  router.post(
+    "/testimonials/:id/:locale/draft",
+    withDb(async (database, req, res) => {
+      const key = translationKey.parse(req.params);
+      const { copy, ...expected } = draft
+        .extend({ copy: testimonialCopy.optional() })
+        .parse(req.body);
+      res.json(
+        await saveTestimonialDraft(
+          database,
+          actorFor(req),
+          { ...key, ...expected },
+          copy,
+        ),
+      );
+    }),
+  );
+  router.post(
+    "/projects/:id/:locale/publication",
+    withDb(async (database, req, res) => {
+      const key = translationKey.parse(req.params);
+      const input = publication
+        .extend({ taxonomy: taxonomyVersions })
+        .parse(req.body);
+      res.json(
+        await applyProjectRevision(database, actorFor(req), {
+          ...key,
+          ...input,
+        }),
+      );
+    }),
+  );
+  router.post(
+    "/testimonials/:id/:locale/publication",
+    withDb(async (database, req, res) => {
+      const input = {
+        ...translationKey.parse(req.params),
+        ...publication.parse(req.body),
+      };
+      res.json(await applyTestimonialRevision(database, actorFor(req), input));
+    }),
+  );
 
   for (const kind of ["project", "testimonial"] as const) {
     const path = `/${kind}s/:id/:locale`;
-    router.post(path + "/draft-action", async (req, res) => {
-      const { action, ...expected } = draftAction.parse(req.body);
-      res.json(
-        await changeDraft(
+    router.post(
+      path + "/draft-action",
+      withDb(async (database, req, res) => {
+        const { action, ...expected } = draftAction.parse(req.body);
+        res.json(
+          await changeDraft(
+            database,
+            actorFor(req),
+            kind,
+            { ...translationKey.parse(req.params), ...expected },
+            action,
+          ),
+        );
+      }),
+    );
+    router.post(
+      path + "/unpublish",
+      withDb(async (database, req, res) => {
+        const actor = actorFor(req);
+        const key = translationKey.parse(req.params);
+        const input = z.object({ version }).strict().parse(req.body);
+        const result = await serializable(
           database,
-          actorFor(req),
-          kind,
-          { ...translationKey.parse(req.params), ...expected },
-          action,
-        ),
-      );
-    });
-    router.post(path + "/unpublish", async (req, res) => {
-      const actor = actorFor(req);
-      const key = translationKey.parse(req.params);
-      const input = z.object({ version }).strict().parse(req.body);
-      const result = await serializable(
-        database,
-        (tx) => tx.$queryRaw<{ version: number }[]>`
+          (tx) => tx.$queryRaw<{ version: number }[]>`
         SELECT lanzo_unpublish(${actor}::uuid, ${kind + "_translation"}, ${key.id}::uuid,
           ${key.locale}::locale, ${input.version}::integer) AS version
       `,
-      );
-      res.json(result[0]);
-    });
+        );
+        res.json(result[0]);
+      }),
+    );
   }
 
-  router.post("/projects/:id/archive", async (req, res) => {
-    const actor = actorFor(req);
-    const { id } = identity.parse(req.params);
-    const input = z
-      .object({ version, translations: localeVersions, archive: z.boolean() })
-      .strict()
-      .parse(req.body);
-    const result = await serializable(
-      database,
-      (tx) => tx.$queryRaw<{ version: number }[]>`
+  router.post(
+    "/projects/:id/archive",
+    withDb(async (database, req, res) => {
+      const actor = actorFor(req);
+      const { id } = identity.parse(req.params);
+      const input = z
+        .object({ version, translations: localeVersions, archive: z.boolean() })
+        .strict()
+        .parse(req.body);
+      const result = await serializable(
+        database,
+        (tx) => tx.$queryRaw<{ version: number }[]>`
       SELECT lanzo_archive_project(${actor}::uuid, ${id}::uuid, ${input.version}::integer,
         ${JSON.stringify(input.translations)}::jsonb, ${input.archive}) AS version
     `,
-    );
-    res.json(result[0]);
-  });
+      );
+      res.json(result[0]);
+    }),
+  );
 
-  router.post("/testimonials/:id/revoke", async (req, res) => {
-    const actor = actorFor(req);
-    const { id } = identity.parse(req.params);
-    const input = z
-      .object({
-        version,
-        translations: localeVersions,
-        revisionId: uuid.nullable(),
-      })
-      .strict()
-      .parse(req.body);
-    await serializable(
-      database,
-      (tx) => tx.$queryRaw`
+  router.post(
+    "/testimonials/:id/revoke",
+    withDb(async (database, req, res) => {
+      const actor = actorFor(req);
+      const { id } = identity.parse(req.params);
+      const input = z
+        .object({
+          version,
+          translations: localeVersions,
+          revisionId: uuid.nullable(),
+        })
+        .strict()
+        .parse(req.body);
+      await serializable(
+        database,
+        (tx) => tx.$queryRaw`
       SELECT lanzo_revoke_testimonial(${actor}::uuid, ${id}::uuid, ${input.version}::integer,
         ${JSON.stringify(input.translations)}::jsonb, ${input.revisionId}::uuid)::text
     `,
-    );
-    res.sendStatus(204);
-  });
+      );
+      res.sendStatus(204);
+    }),
+  );
 
-  router.post("/media/:id/restrict", async (req, res) => {
-    const actor = actorFor(req);
-    const { id } = identity.parse(req.params);
-    const key = z
-      .string()
-      .regex(/^(project|testimonial):[0-9a-f-]{36}:(sk|en)$/);
-    const input = z
-      .object({ version, translations: z.record(key, version) })
-      .strict()
-      .parse(req.body);
-    const result = await serializable(
-      database,
-      (tx) => tx.$queryRaw<{ version: number }[]>`
+  router.post(
+    "/media/:id/restrict",
+    withDb(async (database, req, res) => {
+      const actor = actorFor(req);
+      const { id } = identity.parse(req.params);
+      const key = z
+        .string()
+        .regex(/^(project|testimonial):[0-9a-f-]{36}:(sk|en)$/);
+      const input = z
+        .object({ version, translations: z.record(key, version) })
+        .strict()
+        .parse(req.body);
+      const result = await serializable(
+        database,
+        (tx) => tx.$queryRaw<{ version: number }[]>`
       SELECT lanzo_restrict_asset(${actor}::uuid, ${id}::uuid, ${input.version}::integer,
         ${JSON.stringify(input.translations)}::jsonb) AS version
     `,
-    );
-    res.json(result[0]);
-  });
-
-  router.get("/taxonomy", async (_req, res) => {
-    const [categories, tags] = await database.$transaction([
-      database.category.findMany({
-        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-        include: { translations: true },
-      }),
-      database.tag.findMany({
-        orderBy: { key: "asc" },
-        include: { translations: true },
-      }),
-    ]);
-    res.json({ categories, tags });
-  });
-  router.post("/taxonomy/:kind", async (req, res) => {
-    const kind = z.enum(["category", "tag"]).parse(req.params.kind);
-    res
-      .status(201)
-      .json(
-        await saveTaxonomy(
-          database,
-          actorFor(req),
-          kind,
-          labelInput.parse(req.body),
-        ),
       );
-  });
-  router.put("/taxonomy/:kind/:id", async (req, res) => {
-    const { kind, id } = identity
-      .extend({ kind: z.enum(["category", "tag"]) })
-      .parse(req.params);
-    const { version: expected, ...input } = labelInput
-      .extend({ version })
-      .parse(req.body);
-    res.json(
-      await saveTaxonomy(database, actorFor(req), kind, input, {
-        id,
-        version: expected,
-      }),
-    );
-  });
+      res.json(result[0]);
+    }),
+  );
 
-  router.put("/order/:kind", async (req, res) => {
-    const kind = z
-      .enum(["project", "category", "testimonial"])
-      .parse(req.params.kind);
-    const { categoryId, ...input } = listOrder.parse(req.body);
-    await reorderContent(database, actorFor(req), kind, input, categoryId);
-    res.sendStatus(204);
-  });
+  router.get(
+    "/taxonomy",
+    withDb(async (database, _req, res) => {
+      const [categories, tags] = await database.$transaction([
+        database.category.findMany({
+          orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+          include: { translations: true },
+        }),
+        database.tag.findMany({
+          orderBy: { key: "asc" },
+          include: { translations: true },
+        }),
+      ]);
+      res.json({ categories, tags });
+    }),
+  );
+  router.post(
+    "/taxonomy/:kind",
+    withDb(async (database, req, res) => {
+      const kind = z.enum(["category", "tag"]).parse(req.params.kind);
+      res
+        .status(201)
+        .json(
+          await saveTaxonomy(
+            database,
+            actorFor(req),
+            kind,
+            labelInput.parse(req.body),
+          ),
+        );
+    }),
+  );
+  router.put(
+    "/taxonomy/:kind/:id",
+    withDb(async (database, req, res) => {
+      const { kind, id } = identity
+        .extend({ kind: z.enum(["category", "tag"]) })
+        .parse(req.params);
+      const { version: expected, ...input } = labelInput
+        .extend({ version })
+        .parse(req.body);
+      res.json(
+        await saveTaxonomy(database, actorFor(req), kind, input, {
+          id,
+          version: expected,
+        }),
+      );
+    }),
+  );
+
+  router.put(
+    "/order/:kind",
+    withDb(async (database, req, res) => {
+      const kind = z
+        .enum(["project", "category", "testimonial"])
+        .parse(req.params.kind);
+      const { categoryId, ...input } = listOrder.parse(req.body);
+      await reorderContent(database, actorFor(req), kind, input, categoryId);
+      res.sendStatus(204);
+    }),
+  );
   return router;
 }

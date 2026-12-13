@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { projectLinkMaxLength } from "@lanzo/shared";
 import type { Locale } from "@lanzo/shared";
 import type { EditorCopy } from "./editor-copy";
@@ -505,6 +505,7 @@ function ProjectSettings({
 }
 
 export function EntryEditor({
+  onDirty,
   entry,
   kind,
   entries,
@@ -515,6 +516,7 @@ export function EntryEditor({
   run,
   refresh,
 }: {
+  onDirty: (value: boolean) => void;
   entry: Entry;
   kind: ItemKind;
   entries: Entry[];
@@ -531,6 +533,11 @@ export function EntryEditor({
   const translation = entry.translations.find((t) => t.locale === locale);
   const draft = translation?.revisions.find((r) => !r.sealedAt);
   const draftVersion = draft && draft.id + ":" + translation?.version;
+  const dirty = Boolean(draftVersion && unsaved === draftVersion);
+  useEffect(() => {
+    onDirty(dirty);
+    return () => onDirty(false);
+  }, [dirty, onDirty]);
   const history = translation?.revisions.filter((r) => r.sealedAt) ?? [];
   const path = `/${kind}/${entry.id}/${locale}`;
   const parent = `/${kind}/${entry.id}`;
@@ -595,7 +602,12 @@ export function EntryEditor({
           {copy.languages}
           <select
             value={locale}
-            onChange={(e) => setLocale(e.target.value as Locale)}
+            onChange={(e) => {
+              if (!dirty || window.confirm(copy.leaveDraft)) {
+                setUnsaved(undefined);
+                setLocale(e.target.value as Locale);
+              }
+            }}
           >
             {localeOptions.map((language) => (
               <option key={language} value={language}>

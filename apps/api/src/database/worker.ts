@@ -13,7 +13,10 @@ const poolTimeouts = new Set([
 export type WorkerDatabase = {
   // Await database work before sending response headers. For a cancellable
   // write, check the signal inside its transaction before returning to commit.
-  run<T>(work: (db: Database, signal: AbortSignal) => Promise<T>): Promise<T>;
+  run<T>(
+    work: (db: Database, signal: AbortSignal) => Promise<T>,
+    mapError?: (error: unknown) => unknown,
+  ): Promise<T>;
 };
 
 export async function checkStagingDatabase(db: Pick<Database, "$queryRaw">) {
@@ -64,7 +67,10 @@ export function createWorkerDatabase(
   const active = new Set<Promise<unknown>>();
   let close: Promise<void> | undefined;
 
-  const run: WorkerDatabase["run"] = async (work) => {
+  const run: WorkerDatabase["run"] = async (
+    work,
+    mapError = translateDatabaseError,
+  ) => {
     if (close || signal.aborted || !connectionString) {
       throw new ApiError(503, "database_unavailable");
     }
@@ -81,7 +87,8 @@ export function createWorkerDatabase(
           adapter: {
             provider: pg.provider,
             adapterName: pg.adapterName,
-            connect: async () => withWorkerStatementTimeout(await pg.connect()),
+            connect: async () =>
+              withWorkerStatementTimeout(await pg.connect(), signal),
           },
           // Leave time for the server to cancel a five-second statement.
           transactionOptions: { maxWait: 3_000, timeout: 10_000 },
@@ -99,7 +106,7 @@ export function createWorkerDatabase(
       ) {
         throw new ApiError(503, "database_unavailable");
       }
-      throw translateDatabaseError(error);
+      throw mapError(error);
     } finally {
       active.delete(operation);
     }

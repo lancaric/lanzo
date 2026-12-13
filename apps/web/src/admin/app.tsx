@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { localePaths } from "@lanzo/shared";
 import type { Locale } from "@lanzo/shared";
 import { Brand } from "../components/ui/visuals";
-import { editorMessages } from "./editor-copy";
+import { activityLabels, editorMessages } from "./editor-copy";
 import type { EditorCopy } from "./editor-copy";
 import { EntryEditor } from "./entry-editor";
 import type {
@@ -21,14 +21,19 @@ const api = "/api/admin";
 
 class RequestFailure extends Error {
   status: number;
-  constructor(status: number) {
+  code?: string;
+  constructor(status: number, code?: string) {
     super("Editorial request failed");
     this.status = status;
+    this.code = code;
   }
 }
 
 async function result<T>(response: Response): Promise<T> {
-  if (!response.ok) throw new RequestFailure(response.status);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new RequestFailure(response.status, body?.error?.code);
+  }
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
@@ -77,10 +82,6 @@ function TermForm({
           ),
           ...(term ? { version: term.version } : {}),
         });
-        if (!term) {
-          setKey("");
-          setLabels({});
-        }
       }}
     >
       <h3>
@@ -146,11 +147,28 @@ function TaxonomyEditor({
             <h2>{kind === "category" ? copy.categoryName : copy.tagName}</h2>
             <TermForm kind={kind} copy={copy} save={save} />
             {terms.map((term) => (
-              <TermForm
-                key={term.id + ":" + term.version}
-                {...{ term, kind, copy }}
-                save={(value) => save(value, term)}
-              />
+              <div key={term.id + ":" + term.version}>
+                <TermForm
+                  {...{ term, kind, copy }}
+                  save={(value) => save(value, term)}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(copy.deleteTerm + " · " + term.key))
+                      void run(async () => {
+                        await request(
+                          "/taxonomy/" + kind + "/" + term.id,
+                          { version: term.version },
+                          "DELETE",
+                        );
+                        await refresh();
+                      });
+                  }}
+                >
+                  {copy.deleteTerm}
+                </button>
+              </div>
             ))}
           </div>
         );
@@ -206,7 +224,7 @@ function MediaEditor({
             <li key={asset.id}>
               {asset.state === "ready" && (
                 <img
-                  src={`/api/admin/media/${asset.id}/content`}
+                  src={`/api/admin/media/${asset.id}/content?variant=thumbnail`}
                   alt=""
                   loading="lazy"
                 />
@@ -218,6 +236,33 @@ function MediaEditor({
                   : ""}
               </p>
               <code>{asset.id.slice(0, 8)}</code>
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      copy.deleteMedia + " · " + asset.id.slice(0, 8),
+                    )
+                  )
+                    void run(async () => {
+                      try {
+                        await request(
+                          "/media/" + asset.id,
+                          { version: asset.version },
+                          "DELETE",
+                        );
+                      } catch (error) {
+                        await refresh().catch(() => undefined);
+                        throw error;
+                      }
+                      await refresh();
+                    });
+                }}
+              >
+                {asset.state === "deleting"
+                  ? copy.retryCleanup
+                  : copy.deleteMedia}
+              </button>
               {asset.state === "ready" && (
                 <button
                   type="button"
@@ -245,6 +290,20 @@ function MediaEditor({
   );
 }
 
+type Overview = {
+  projects: number;
+  published: number;
+  drafts: number;
+  testimonials: number;
+  activity: {
+    id: string;
+    action: string;
+    targetEntity: string;
+    targetId: string;
+    locale: string | null;
+    occurredAt: string;
+  }[];
+};
 function Workspace({
   csrf,
   copy,
@@ -256,7 +315,10 @@ function Workspace({
   locale: Locale;
   onLogout: () => void;
 }) {
-  const [tab, setTab] = useState<ItemKind | "taxonomy" | "media">("projects");
+  const [tab, setTab] = useState<ItemKind | "taxonomy" | "media" | "dashboard">(
+    "dashboard",
+  );
+  const [overview, setOverview] = useState<Overview>();
   const [projects, setProjects] = useState<Entry[]>([]);
   const [testimonials, setTestimonials] = useState<Entry[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -265,6 +327,15 @@ function Workspace({
     tags: [],
   });
   const [selected, setSelected] = useState<Entry>();
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const canLeave = () => !dirty || window.confirm(copy.leaveDraft);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
   const [busy, setBusy] = useState(false);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">(
     "loading",
@@ -288,8 +359,9 @@ function Workspace({
     return result(response);
   };
   async function refresh(kind?: ItemKind, id?: string) {
-    const [projectRows, testimonialRows, termRows, mediaRows, entry] =
+    const [stats, projectRows, testimonialRows, termRows, mediaRows, entry] =
       await Promise.all([
+        request<Overview>("/dashboard"),
         request<Entry[]>("/projects"),
         request<Entry[]>("/testimonials"),
         request<Taxonomy>("/taxonomy"),
@@ -298,6 +370,7 @@ function Workspace({
           ? request<Entry>(`/${kind}/${id}`)
           : Promise.resolve(undefined),
       ]);
+    setOverview(stats);
     setProjects(projectRows);
     setTestimonials(testimonialRows);
     setTaxonomy(termRows);
@@ -327,11 +400,25 @@ function Workspace({
       setNotice(copy.saved);
     } catch (error) {
       setNotice(
-        error instanceof RequestFailure && error.status === 409
-          ? copy.versionConflict
-          : error instanceof RequestFailure && [400, 422].includes(error.status)
-            ? copy.invalid
-            : copy.failed,
+        error instanceof RequestFailure &&
+          error.code === "term_in_use_or_changed"
+          ? copy.usedTerm
+          : error instanceof RequestFailure && error.code === "media_in_use"
+            ? copy.usedMedia
+            : error instanceof RequestFailure &&
+                error.code === "upload_in_progress"
+              ? copy.pendingUpload
+              : error instanceof RequestFailure &&
+                  (error.status === 413 ||
+                    error.status === 415 ||
+                    error.code === "invalid_image")
+                ? copy.mediaInvalid
+                : error instanceof RequestFailure && error.status === 409
+                  ? copy.versionConflict
+                  : error instanceof RequestFailure &&
+                      [400, 422].includes(error.status)
+                    ? copy.invalid
+                    : copy.failed,
       );
     } finally {
       setBusy(false);
@@ -342,28 +429,37 @@ function Workspace({
   return (
     <main className="editor-main">
       <nav className="editor-tabs" aria-label={copy.title}>
-        {(["projects", "testimonials", "taxonomy", "media"] as const).map(
-          (item) => (
-            <button
-              key={item}
-              type="button"
-              disabled={busy}
-              aria-current={tab === item ? "page" : undefined}
-              onClick={() => {
-                setSelected(undefined);
-                setTab(item);
-                setNotice("");
-              }}
-            >
-              {copy[item]}
-            </button>
-          ),
-        )}
+        {(
+          [
+            "dashboard",
+            "projects",
+            "testimonials",
+            "taxonomy",
+            "media",
+          ] as const
+        ).map((item) => (
+          <button
+            key={item}
+            type="button"
+            disabled={busy}
+            aria-current={tab === item ? "page" : undefined}
+            onClick={() => {
+              if (!canLeave()) return;
+              setSelected(undefined);
+              setShowRemoved(false);
+              setTab(item);
+              setNotice("");
+            }}
+          >
+            {copy[item]}
+          </button>
+        ))}
         <button
           type="button"
           disabled={busy}
           onClick={() =>
             void run(async () => {
+              if (!canLeave()) return;
               await request("/auth/logout", {});
               onLogout();
             })
@@ -399,7 +495,66 @@ function Workspace({
           disabled={busy}
           aria-busy={busy}
         >
-          {kind ? (
+          {tab === "dashboard" && overview ? (
+            <section className="editor-panel">
+              <h2>{copy.dashboard}</h2>
+              <dl className="editor-stats">
+                {[
+                  [copy.activeProjects, overview.projects],
+                  [copy.published, overview.published],
+                  [copy.draftProjects, overview.drafts],
+                  [copy.testimonials, overview.testimonials],
+                ].map(([label, count]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{count}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="editor-actions">
+                {(["projects", "testimonials"] as const).map((target) => (
+                  <button
+                    type="button"
+                    key={target}
+                    onClick={() =>
+                      void run(async () => {
+                        const created = await request<Entry>("/" + target, {});
+                        await refresh(target, created.id);
+                        setTab(target);
+                      })
+                    }
+                  >
+                    {target === "projects"
+                      ? copy.createProject
+                      : copy.createTestimonial}
+                  </button>
+                ))}
+                <button type="button" onClick={() => setTab("media")}>
+                  {copy.upload}
+                </button>
+              </div>
+              <h3>{copy.recent}</h3>
+              {overview.activity.length ? (
+                <ol className="editor-history">
+                  {overview.activity.map((row) => (
+                    <li key={row.id}>
+                      <span>
+                        {activityLabels[locale][row.action]} ·{" "}
+                        {activityLabels[locale][row.targetEntity]}{" "}
+                        <code>{row.targetId.slice(0, 8)}</code>{" "}
+                        {row.locale?.toUpperCase()}
+                      </span>
+                      <time dateTime={row.occurredAt}>
+                        {new Date(row.occurredAt).toLocaleString(locale)}
+                      </time>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p>{copy.noActivity}</p>
+              )}
+            </section>
+          ) : kind ? (
             <div className="editor-layout">
               <aside className="editor-panel">
                 <h2>{copy[kind]}</h2>
@@ -408,6 +563,7 @@ function Workspace({
                   type="button"
                   onClick={() =>
                     void run(async () => {
+                      if (!canLeave()) return;
                       const created = await request<Entry>("/" + kind, {});
                       await refresh(kind, created.id);
                     })
@@ -417,38 +573,64 @@ function Workspace({
                     ? copy.createProject
                     : copy.createTestimonial}
                 </button>
+                {entries.some((row) => row.archivedAt || row.withdrawnAt) && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={showRemoved}
+                      onChange={(e) => setShowRemoved(e.target.checked)}
+                    />
+                    {copy.showRemoved}
+                  </label>
+                )}
                 <ul className="editor-items">
-                  {entries.map((entry) => {
-                    const translation =
-                      entry.translations.find((t) => t.locale === locale) ??
-                      entry.translations[0];
-                    const revision =
-                      translation?.publishedRevision ??
-                      translation?.revisions[0];
-                    return (
-                      <li key={entry.id}>
-                        <button
-                          aria-current={
-                            entry.id === selected?.id ? "true" : undefined
-                          }
-                          type="button"
-                          onClick={() =>
-                            void run(async () =>
-                              setSelected(
-                                await request<Entry>(`/${kind}/${entry.id}`),
-                              ),
-                            )
-                          }
-                        >
-                          {revision?.title ||
-                            revision?.authorName ||
-                            copy.untitled}
-                          {entry.archivedAt && <small>{copy.archived}</small>}
-                          {entry.withdrawnAt && <small>{copy.withdrawn}</small>}
-                        </button>
-                      </li>
-                    );
-                  })}
+                  {entries
+                    .filter(
+                      (row) =>
+                        showRemoved || !(row.archivedAt || row.withdrawnAt),
+                    )
+                    .map((entry) => {
+                      const translation =
+                        entry.translations.find((t) => t.locale === locale) ??
+                        entry.translations[0];
+                      const revision =
+                        translation?.publishedRevision ??
+                        translation?.revisions[0];
+                      const name =
+                        revision?.title ||
+                        revision?.authorName ||
+                        copy.untitled;
+                      return (
+                        <li key={entry.id}>
+                          <button
+                            aria-label={name}
+                            aria-describedby={"editor-status-" + entry.id}
+                            aria-current={
+                              entry.id === selected?.id ? "true" : undefined
+                            }
+                            type="button"
+                            onClick={() =>
+                              canLeave() &&
+                              void run(async () =>
+                                setSelected(
+                                  await request<Entry>(`/${kind}/${entry.id}`),
+                                ),
+                              )
+                            }
+                          >
+                            {name}
+                            <small id={"editor-status-" + entry.id}>
+                              {translation?.locale.toUpperCase()}{" "}
+                              {translation?.publishedRevisionId
+                                ? copy.published
+                                : copy.draft}
+                              {entry.archivedAt && " · " + copy.archived}
+                              {entry.withdrawnAt && " · " + copy.withdrawn}
+                            </small>
+                          </button>
+                        </li>
+                      );
+                    })}
                 </ul>
               </aside>
               <div className="editor-work">
@@ -458,13 +640,55 @@ function Workspace({
                       type="button"
                       onClick={() =>
                         void run(async () => {
+                          if (!canLeave()) return;
                           await refresh(kind, selected.id);
                         })
                       }
                     >
                       {copy.reload}
                     </button>
+                    {kind === "testimonials" && (
+                      <div className="editor-actions">
+                        {[-1, 1].map((by) => (
+                          <button
+                            key={by}
+                            type="button"
+                            disabled={
+                              !entries[
+                                entries.findIndex(
+                                  (row) => row.id === selected.id,
+                                ) + by
+                              ]
+                            }
+                            onClick={() =>
+                              void run(async () => {
+                                const ids = entries.map((row) => row.id);
+                                const at = ids.indexOf(selected.id);
+                                [ids[at], ids[at + by]] = [
+                                  ids[at + by],
+                                  ids[at],
+                                ];
+                                await request(
+                                  "/order/testimonial",
+                                  {
+                                    expected: entries.map(
+                                      ({ id, version }) => ({ id, version }),
+                                    ),
+                                    ids,
+                                  },
+                                  "PUT",
+                                );
+                                await refresh(kind, selected.id);
+                              })
+                            }
+                          >
+                            {by < 0 ? copy.up : copy.down}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <EntryEditor
+                      onDirty={setDirty}
                       key={selected.id}
                       entry={selected}
                       {...{

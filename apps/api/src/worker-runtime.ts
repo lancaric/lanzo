@@ -5,7 +5,7 @@ import { httpServerHandler } from "cloudflare:node";
 import { canonicalOrigin, siteModes } from "@lanzo/shared";
 import type { SiteMode } from "@lanzo/shared";
 import express from "express";
-import type { RequestHandler } from "express";
+import type { Express, RequestHandler } from "express";
 import { z } from "zod";
 import { ApiError } from "./api-error.ts";
 import { configureApp } from "./app.ts";
@@ -90,6 +90,7 @@ export function createWorker(
   web: (mode: SiteMode) => WebRuntime,
   adminApi?: RequestHandler,
   staticFiles?: { manifest: WorkerAssets; preview: boolean },
+  mountAdminPages?: (app: Express, web: WebRuntime) => void,
 ) {
   const app = express();
   app.set("env", "production");
@@ -148,6 +149,7 @@ export function createWorker(
           cacheRedirects: true,
           configureWeb: () => web(LANZO_SITE_MODE),
           adminApi,
+          mountAdminPages,
           databaseReadiness:
             LANZO_SITE_MODE === "staging"
               ? async (_req, res) => {

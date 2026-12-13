@@ -1,6 +1,23 @@
 import type { Locale } from "@lanzo/shared";
 
 const en = {
+  leaveDraft: "Discard unsaved draft edits?",
+  showRemoved: "Show archived or withdrawn entries",
+  pendingUpload: "Upload is still pending. Reload before retrying cleanup.",
+  dashboard: "Overview",
+  activeProjects: "Active projects",
+  published: "Published",
+  draftProjects: "Projects with drafts",
+  recent: "Recent editorial activity",
+  noActivity: "No editorial changes yet.",
+  deleteTerm: "Delete unused term",
+  deleteMedia: "Delete unused image",
+  usedTerm:
+    "The term is assigned or changed. Check its assignments and reload.",
+  usedMedia: "A draft or historical revision uses this image.",
+  retryCleanup: "Retry removal",
+  mediaInvalid: "Select a valid JPEG, PNG or WebP up to 8 MB.",
+
   title: "Editorial workspace",
   portfolio: "View portfolio",
   signIn: "Sign in",
@@ -106,6 +123,23 @@ const en = {
 };
 
 const sk: typeof en = {
+  leaveDraft: "Zahodiť neuložené zmeny konceptu?",
+  showRemoved: "Zobraziť archivované alebo stiahnuté položky",
+  pendingUpload: "Nahrávanie ešte prebieha. Pred ďalším pokusom obnov údaje.",
+  dashboard: "Prehľad",
+  activeProjects: "Aktívne projekty",
+  published: "Zverejnené",
+  draftProjects: "Projekty s konceptom",
+  recent: "Posledné redakčné zmeny",
+  noActivity: "Zatiaľ bez redakčných zmien.",
+  deleteTerm: "Odstrániť nepoužitú položku",
+  deleteMedia: "Odstrániť nepoužitý obrázok",
+  usedTerm:
+    "Položka je priradená alebo bola zmenená. Skontroluj priradenia a obnov údaje.",
+  usedMedia: "Obrázok používa koncept alebo historická revízia.",
+  retryCleanup: "Zopakovať odstránenie",
+  mediaInvalid: "Vyber platný JPEG, PNG alebo WebP do 8 MB.",
+
   title: "Redakčné rozhranie",
   portfolio: "Otvoriť portfólio",
   signIn: "Prihlásiť sa",
@@ -212,3 +246,60 @@ const sk: typeof en = {
 
 export const editorMessages: Record<Locale, typeof en> = { en, sk };
 export type EditorCopy = typeof en;
+
+export const activityLabels: Record<Locale, Record<string, string>> = {
+  en: {
+    create: "Created",
+    update: "Edited",
+    draft_create: "Draft created",
+    draft_save: "Draft saved",
+    draft_discard: "Draft discarded",
+    draft_rebase: "Draft rebased",
+    publish: "Published",
+    rollback: "Restored revision",
+    unpublish: "Unpublished",
+    archive: "Archived",
+    restore: "Restored",
+    reorder: "Reordered",
+    withdraw: "Withdrawn",
+    revoke_approval: "Approval revoked",
+    restrict: "Restricted",
+    purge: "Deleted",
+    project: "Project",
+    project_revision: "Project revision",
+    project_translation: "Project translation",
+    testimonial: "Testimonial",
+    testimonial_revision: "Testimonial revision",
+    testimonial_translation: "Testimonial translation",
+    category: "Category",
+    tag: "Tag",
+    media_asset: "Image",
+  },
+  sk: {
+    create: "Vytvorenie",
+    update: "Úprava",
+    draft_create: "Nový koncept",
+    draft_save: "Uloženie konceptu",
+    draft_discard: "Zahodenie konceptu",
+    draft_rebase: "Aktualizácia základu",
+    publish: "Zverejnenie",
+    rollback: "Obnova revízie",
+    unpublish: "Zrušenie zverejnenia",
+    archive: "Archivácia",
+    restore: "Obnova",
+    reorder: "Zmena poradia",
+    withdraw: "Stiahnutie",
+    revoke_approval: "Odobratie súhlasu",
+    restrict: "Obmedzenie",
+    purge: "Odstránenie",
+    project: "Projekt",
+    project_revision: "Revízia projektu",
+    project_translation: "Preklad projektu",
+    testimonial: "Referencia",
+    testimonial_revision: "Revízia referencie",
+    testimonial_translation: "Preklad referencie",
+    category: "Kategória",
+    tag: "Štítok",
+    media_asset: "Obrázok",
+  },
+};

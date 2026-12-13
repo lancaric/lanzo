@@ -12,7 +12,10 @@ const statementTimeout = {
 const commitQuery = { sql: "COMMIT", args: [], argTypes: [] };
 const rollbackQuery = { sql: "ROLLBACK", args: [], argTypes: [] };
 
-export function withWorkerStatementTimeout(driver: PgAdapter) {
+export function withWorkerStatementTimeout(
+  driver: PgAdapter,
+  signal?: AbortSignal,
+) {
   let unusable = false;
 
   async function rollback(tx: PgTransaction) {
@@ -30,6 +33,7 @@ export function withWorkerStatementTimeout(driver: PgAdapter) {
 
   async function commit(tx: PgTransaction) {
     try {
+      signal?.throwIfAborted();
       await tx.executeRaw(commitQuery);
     } catch (error) {
       await rollback(tx).catch(() => undefined);
@@ -40,6 +44,7 @@ export function withWorkerStatementTimeout(driver: PgAdapter) {
 
   const startTransaction: PgAdapter["startTransaction"] = async (isolation) => {
     if (unusable) throw new ApiError(503, "database_unavailable");
+    signal?.throwIfAborted();
     const tx = await driver.startTransaction(isolation);
     try {
       // A caller waiting for the pool could acquire it after a failed rollback.

@@ -1118,6 +1118,10 @@ test(
           ]);
           editor.on("pageerror", (error) => errors.push(error.message));
           await editor.goto(editorOrigin + "/admin/");
+          await editor.getByRole("heading", { name: "Overview" }).waitFor();
+          await editor
+            .getByRole("button", { name: "Projects", exact: true })
+            .click();
           await editor
             .getByRole("button", { name: "Web interface example" })
             .click();
@@ -1181,6 +1185,9 @@ test(
           );
           assert.ok(live.includes('href="' + exampleDemo + '"'));
           await editor.reload();
+          await editor
+            .getByRole("button", { name: "Projects", exact: true })
+            .click();
           await editor
             .getByRole("button", { name: "Web interface example" })
             .click();
